@@ -180,7 +180,7 @@ pods restart with the new values.
 1. **Roster → Import members**: CSV/Excel with `staff_code, name, email, group` (template on the page).
    The email is the member's school Google account (sign-in, receipts).
 2. **Locations**: set each duty location's geofence on the map.
-3. **Print sign-up flyer** (Roster page): QR code → LINE → *Continue with Google* → linked.
+3. **Sign-up flyer** (Roster page, *Download PDF*): QR code → LINE → *Continue with Google* → linked.
    The member list shows who has linked.
 4. Plan duties on the **Duty sheet**: tick the grid, or import a CSV/Excel file at the bottom of the page.
 5. Members open `https://duty.example.ac.th/me` (sign in with Google) to see their duties, history and attendance,

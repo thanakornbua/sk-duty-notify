@@ -19,7 +19,8 @@
 
   <h2 class="h2" data-i18n="members.addTitle"></h2>
   <div id="memberForm" class="cds--tile stack"></div>
-  <div id="members" style="margin-top:1rem"></div>
+  <div id="adminMsg" style="margin-top:1rem"></div>
+  <div id="members"></div>
 
   <h2 class="h2" data-i18n="members.bulk"></h2>
   <div class="cds--tile stack">
@@ -35,7 +36,7 @@
 
 </main>
 <script type="module">
-import { api, button, dataTable, el, notification, shell, tag, textInput } from "/admin-common.js";
+import { api, button, dataTable, el, modal, notification, shell, tag, textInput } from "/admin-common.js";
 import { errText, t } from "/i18n.js";
 
 await shell("/admin");
@@ -82,16 +83,33 @@ $("memberFile").addEventListener("change", async () => {
   if (r.ok) loadMembers();
 });
 
+/* Admin rights: a management account with the member's email. A disabled account is enabled again. */
+function adminCell(m, account) {
+  if (account && !account.disabled) return tag(t("members.isAdmin"), "blue");
+  if (!m.email) return el("span", { class: "helper" }, t("members.adminNeedsEmail"));
+  return button(t("members.makeAdmin"), { kind: "ghost", size: "sm", onclick: () => makeAdmin(m, account) });
+}
+
+async function makeAdmin(m, account) {
+  const vars = { name: m.label, email: m.email };
+  if (!(await modal({ title: t("members.makeAdminTitle", vars), body: el("p", { class: "body" }, t("members.makeAdminBody", vars)), primary: t("members.makeAdmin") }))) return;
+  const r = account ? await api("POST", `/admin/api/admins/${account.id}/enable`) : await api("POST", "/admin/api/admins", { email: m.email, displayName: m.label });
+  $("adminMsg").replaceChildren(r.ok ? notification("success", t("members.madeAdmin", vars)) : notification("error", t("acc.failed"), errText(r.data)));
+  if (r.ok) loadMembers();
+}
+
 async function loadMembers() {
-  const { ok, data } = await api("GET", "/admin/api/members");
-  if (!ok) return;
+  const [{ ok, data }, accounts] = await Promise.all([api("GET", "/admin/api/members"), api("GET", "/admin/api/admins")]);
+  if (!ok || !accounts.ok) return;
+  const byEmail = new Map(accounts.data.admins.map((a) => [a.email, a]));
   $("members").replaceChildren(dataTable({
     title: t("members.members"), description: t("members.count", { n: data.members.length }),
-    columns: [t("col.staffCode"), t("col.name"), t("col.email"), t("col.group"), t("col.line"), t("col.consent")],
+    columns: [t("col.staffCode"), t("col.name"), t("col.email"), t("col.group"), t("col.line"), t("col.consent"), t("col.admin")],
     rows: data.members.map((m) => [
       el("span", { class: "mono" }, m.staff_code), m.label, m.email ? el("span", { class: "mono" }, m.email) : el("span", { class: "helper" }, "—"), m.grp ?? "",
       m.linked ? tag(t("members.linked"), "green") : tag(t("members.notLinked"), "warm-gray"),
       m.consent_at ? tag(t("members.consentGiven"), "green") : tag(t("members.consentNot"), "gray"),
+      adminCell(m, m.email && byEmail.get(m.email)),
     ]),
     empty: t("members.none"),
   }));
