@@ -244,6 +244,38 @@ describe("failures", () => {
   });
 });
 
+describe("a day cleared and published again", () => {
+  beforeEach(async () => { await standardDay(); line = new FakeLineClient(); clock = new FixedClock(at(D, "15:00", -1)); });
+
+  const clearThenRepublish = async () => {
+    await publishRows([{ date: D, staffCode: "", locationCode: "", shift: "" } as never]);
+    await tick();
+    expect((await rows("kind = 'REMINDER'")).every((r) => r.last_error === "no_pending_duty")).toBe(true);
+    await publishRows(amPm([D], 10));
+  };
+
+  it("a day cleared and published again still gets its reminder, once", async () => {
+    clock.set(at(D, "15:00", -1)); await tick();
+    await clearThenRepublish();
+    clock.set(at(D, "15:30", -1)); await tick();
+    expect(line.sent.length).toBe(0);
+    clock.set(at(D, "16:00", -1)); await drain();
+    expect(line.sent.length).toBe(10);
+    clock.set(at(D, "17:00", -1)); await drain();
+    expect(line.sent.length).toBe(10);
+  });
+
+  it("a reminder already sent is not sent again when the day is republished", async () => {
+    clock.set(at(D, "16:00", -1)); await drain();
+    expect(line.sent.length).toBe(10);
+    await publishRows([{ date: D, staffCode: "", locationCode: "", shift: "" } as never]);
+    await tick();
+    await publishRows(amPm([D], 10));
+    clock.set(at(D, "17:00", -1)); await drain();
+    expect(line.sent.length).toBe(10);
+  });
+});
+
 describe("quiet hours", () => {
   it("a roster published late at night waits until 06:00; nothing goes out at 22:00", async () => {
     await reset(); applySchedule({ messageLanguage: "en" }); await seedMembers(1); await seedLocation();

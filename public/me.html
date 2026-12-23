@@ -56,6 +56,7 @@
 <script type="module">
 // Member portal: the member's own duties, check-in history and a browser check-in (Google session; no LINE needed).
 import { button, dataTable, el, footer, langSwitch, notification, tag } from "/admin-common.js";
+import { submitCheckin } from "/checkin.js";
 import { applyStatic, dateLong, has, hhmm, label, lang, t } from "/i18n.js";
 
 applyStatic();
@@ -81,7 +82,7 @@ if (err) {
 
 /* ------------------------------------------------------- today + check-in */
 const reason = (code) => (has(`lr.${code}.t`) ? [t(`lr.${code}.t`), t(`lr.${code}.b`)] : [t("liff.error"), String(code ?? "")]);
-let state = null, skew = 0, timer = null;
+let state = null, skew = 0, timer = null, busy = false, tick = () => {};
 const checkin = button(t("liff.checkIn"), { full: true });
 $("checkinSlot").append(checkin);
 $("acceptSlot").append(button(t("liff.consent.accept"), { full: true, onclick: async () => { await call("POST", "/me/api/consent", {}); await loadToday(); } }));
@@ -101,10 +102,10 @@ async function loadToday() {
   $("action").hidden = !cur || data.needsConsent;
   clearInterval(timer);
   if (!cur) return;
-  const tick = () => {
+  tick = () => {
     const now = Date.now() + skew;
     const open = now >= cur.opensAt && now <= cur.closesAt;
-    checkin.disabled = !open;
+    checkin.disabled = busy || !open;
     $("hint").textContent = open ? t("liff.onSite", { shift: cur.shift, location: cur.location }) : t("liff.opensAt", { time: hhmm(cur.opensAt) });
   };
   tick();
@@ -122,7 +123,11 @@ const position = () => new Promise((resolve, reject) =>
   navigator.geolocation.getCurrentPosition(resolve, reject, { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 }));
 
 checkin.addEventListener("click", async () => {
-  checkin.disabled = true;
+  busy = checkin.disabled = true;
+  try { await attempt(); } finally { busy = checkin.disabled = false; tick(); }
+});
+
+async function attempt() {
   show("checkMsg", "info", t("liff.locating"));
   let pos;
   try {
@@ -130,23 +135,20 @@ checkin.addEventListener("click", async () => {
   } catch (e) {
     if (e.code === 1) show("checkMsg", "error", t("liff.locOff.title"), t("me.locOff"));
     else show("checkMsg", "error", t("liff.noLoc.title"), t("liff.noLoc.body"));
-    checkin.disabled = false;
     return;
   }
   show("checkMsg", "info", t("liff.checking"));
   const { coords } = pos;
-  const { data } = await call("POST", "/me/api/checkin/submit", {
-    dutyId: state.current.dutyId, nonce: state.current.nonce,
-    lat: coords.latitude, lng: coords.longitude, accuracy: coords.accuracy, clientTs: Date.now(),
-  });
-  await Promise.all([loadToday(), loadRecords()]);
+  const data = await submitCheckin((step, body) => call("POST", `/me/api/checkin/${step}`, body), state.current, coords);
+  if (!data) { show("checkMsg", "error", t("liff.offline.title"), t("liff.offline.body")); return; }
+  await Promise.all([loadToday(), loadRecords()]).catch(() => {}); // the result below matters more than a failed refresh
   if (data.result === "ok") show("checkMsg", "success", t("liff.done.title"),
     [data.duty ? `${data.duty.shift} · ${hhmm(data.duty.checkedInAt)} · ${t(data.duty.late ? "liff.done.late" : "liff.done.onTime")}` : "",
       data.confirmQueued ? t("liff.done.message") : ""].filter(Boolean).join(" · "));
   else if (data.result === "outside_geofence") show("checkMsg", "error", t("liff.far.title"), t("liff.far.body", { dist: Math.round(data.distanceM), radius: data.radiusM }));
   else if (data.result === "low_accuracy") show("checkMsg", "error", t("liff.imprecise.title"), t("liff.imprecise.body", { acc: Math.round(coords.accuracy), need: data.allowedAccuracyM }));
   else { const [a, b] = reason(data.reason ?? data.error); show("checkMsg", "error", a, b); }
-});
+}
 
 /* ---------------------------------------------------------------- records */
 async function loadRecords() {
@@ -180,8 +182,10 @@ async function loadRecords() {
     empty: t("me.noHistory"),
   }));
 }
-const who = await call("GET", "/me/api/me");
-if (who.status !== 200) {
+const who = await call("GET", "/me/api/me").catch(() => null);
+if (!who) {
+  show("msg", "error", t("liff.offline.title"), t("liff.offline.load"));
+} else if (who.status !== 200) {
   $("signin").hidden = false;
 } else {
   $("portal").hidden = false;
@@ -194,7 +198,7 @@ if (who.status !== 200) {
     $("lineNote").append(notification("info", t("me.notLinked.t"), t("me.notLinked.b")),
       cfg.liffId ? el("a", { class: "cds--link", href: `https://liff.line.me/${cfg.liffId}/link` }, t("me.linkLine")) : "");
   }
-  await Promise.all([loadToday(), loadRecords()]);
+  await Promise.all([loadToday(), loadRecords()]).catch(() => show("msg", "error", t("liff.offline.title"), t("liff.offline.load")));
 }
 </script>
 </body>

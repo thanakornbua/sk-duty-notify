@@ -35,11 +35,12 @@
 import { button, el, tag } from "/admin-common.js";
 import { has, lang, t } from "/i18n.js";
 import { $, api, hhmm, initLiff, setupPage, show } from "./liff.js";
+import { submitCheckin } from "/checkin.js";
 
 setupPage();
 document.title = t("liff.checkin.title");
 const reason = (code) => (has(`lr.${code}.t`) ? [t(`lr.${code}.t`), t(`lr.${code}.b`)] : [t("liff.error"), String(code ?? "")]);
-let state = null, skew = 0, timer = null;
+let state = null, skew = 0, timer = null, busy = false, tick = () => {};
 const checkin = button(t("liff.checkIn"), { full: true });
 $("checkinSlot").append(checkin);
 $("acceptSlot").append(button(t("liff.consent.accept"), { full: true, onclick: async () => { await api("/api/consent"); await load(); } }));
@@ -74,10 +75,10 @@ function render() {
   $("action").hidden = !cur || state.needsConsent;
   clearInterval(timer);
   if (!cur) return;
-  const tick = () => {
+  tick = () => {
     const now = Date.now() + skew;
     const open = now >= cur.opensAt && now <= cur.closesAt;
-    checkin.disabled = !open;
+    checkin.disabled = busy || !open;
     $("hint").textContent = open ? t("liff.onSite", { shift: cur.shift, location: cur.location }) : t("liff.opensAt", { time: hhmm(cur.opensAt) });
   };
   tick();
@@ -119,7 +120,11 @@ const position = () => new Promise((resolve, reject) =>
   navigator.geolocation.getCurrentPosition(resolve, reject, { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 }));
 
 checkin.addEventListener("click", async () => {
-  checkin.disabled = true;
+  busy = checkin.disabled = true;
+  try { await attempt(); } finally { busy = checkin.disabled = false; tick(); }
+});
+
+async function attempt() {
   show("msg", "info", t("liff.locating"));
   let pos;
   try {
@@ -127,22 +132,19 @@ checkin.addEventListener("click", async () => {
   } catch (e) {
     if (e.code === 1) show("msg", "error", t("liff.locOff.title"), t("liff.locOff.body"));
     else show("msg", "error", t("liff.noLoc.title"), t("liff.noLoc.body"));
-    checkin.disabled = false;
     return;
   }
   show("msg", "info", t("liff.checking"));
   const { coords } = pos;
-  const { data } = await api("/api/checkin/submit", {
-    dutyId: state.current.dutyId, nonce: state.current.nonce,
-    lat: coords.latitude, lng: coords.longitude, accuracy: coords.accuracy, clientTs: Date.now(),
-  });
+  const data = await submitCheckin((step, body) => api(`/api/checkin/${step}`, body), state.current, coords);
+  if (!data) { show("msg", "error", t("liff.offline.title"), t("liff.offline.body")); checkin.textContent = t("liff.tryAgain"); return; }
   if (data.result === "ok") { show("msg", null); done(data); return; }
-  await load(); // fresh nonce for the next try, fresh status
+  await load().catch(() => {}); // fresh status; the result below matters more than a failed refresh
   if (data.result === "outside_geofence") show("msg", "error", t("liff.far.title"), t("liff.far.body", { dist: Math.round(data.distanceM), radius: data.radiusM }));
   else if (data.result === "low_accuracy") show("msg", "error", t("liff.imprecise.title"), t("liff.imprecise.body", { acc: Math.round(coords.accuracy), need: data.allowedAccuracyM }));
   else { const [a, b] = reason(data.reason ?? data.error); show("msg", "error", a, b); }
   checkin.textContent = t("liff.tryAgain");
-});
+}
 
 try {
   if (await initLiff()) await load();

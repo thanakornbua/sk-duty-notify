@@ -7,6 +7,7 @@ import type { Env } from "./index";
 import type { LineClient } from "./line";
 import { FakeLineClient } from "./line-fake";
 import { adminStart, callback, googleConfigured, portalStart, startGoogle } from "./google";
+import { finishLink } from "./linking";
 import { handlePortal } from "./portal";
 import { runScheduler, sendNow } from "./scheduler";
 import { json, readJson, sha256Hex } from "./util";
@@ -81,9 +82,13 @@ async function handleMemberApi(req: Request, env: Env, clock: Clock, line: LineC
   }
 
   // Linking: any LINE-verified user may start Google sign-in ("not_linked" is the expected case here).
-  if (path === "/api/google/link-start" || path === "/api/status") {
+  if (path === "/api/google/link-start" || path === "/api/google/link-finish" || path === "/api/status") {
     if (!who.userId) return json({ error: "invalid_token" }, 401);
     if (path === "/api/status") return json(who.ok ? { linked: true, label: who.member.label, staffCode: who.member.staff_code } : { linked: false });
+    if (path === "/api/google/link-finish") {
+      const res = await finishLink(env.DB, clock, who.userId, body.token);
+      return res.ok ? json({ linked: true, label: res.label, staffCode: res.staffCode }) : json({ error: res.reason }, 409);
+    }
     if (!googleConfigured(env)) return json({ error: "google_not_configured" }, 503);
     const { url } = await startGoogle(env.DB, clock, env, new URL(req.url).origin, "member", { lineUserId: who.userId });
     return json({ url });

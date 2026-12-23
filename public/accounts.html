@@ -44,7 +44,7 @@ async function create() {
 }
 
 async function act(a, path, confirmKey) {
-  if (confirmKey && !(await modal({ title: t(confirmKey, { username: a.username }), body: el("span"), primary: t("act.done"), danger: path === "disable" }))) return;
+  if (confirmKey && !(await modal({ title: t(confirmKey, { username: a.username }), body: el("span"), primary: t(`acc.${path}`), danger: path === "disable" }))) return;
   const r = await api("POST", `/admin/api/admins/${a.id}/${path}`);
   if (!r.ok) { msg.replaceChildren(notification("error", t("acc.failed"), errText(r.data))); return; }
   load();

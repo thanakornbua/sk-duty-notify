@@ -95,6 +95,8 @@ export const emailWantedSql = (p: string) =>
  * One outbox row per message, created once (dedupe_key is UNIQUE, INSERT OR IGNORE), for PENDING duties on
  * today's and tomorrow's Bangkok calendar date. A row whose send time (after quiet hours) is already past its
  * deadline is created SUPPRESSED, so it shows up as "not sent" instead of going out late.
+ * One exception to "created once": a reminder cancelled because the day had no duties left, and never attempted, is
+ * reopened when the day gets duties again (its key is per member and date, so a new row is not possible).
  */
 export async function planOutbox(db: D1Database, now: number): Promise<number> {
   const today = bangkokDateOf(now);
@@ -116,9 +118,12 @@ export async function planOutbox(db: D1Database, now: number): Promise<number> {
     const ok = at < deadline;
     for (const [channel, k] of email ? [["line", key], ["email", `E${key}`]] : [["line", key]]) {
       stmts.push(db.prepare(
-        `INSERT OR IGNORE INTO outbox (kind, channel, dedupe_key, member_id, duty_date, duty_id, status, due_at, deadline_at, next_attempt_at,
+        `INSERT INTO outbox (kind, channel, dedupe_key, member_id, duty_date, duty_id, status, due_at, deadline_at, next_attempt_at,
                                        last_error, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (dedupe_key) DO UPDATE SET status = excluded.status, due_at = excluded.due_at, deadline_at = excluded.deadline_at,
+           next_attempt_at = excluded.next_attempt_at, last_error = excluded.last_error, updated_at = excluded.updated_at
+         WHERE outbox.kind = 'REMINDER' AND outbox.status = 'CANCELLED' AND outbox.last_error = 'no_pending_duty' AND outbox.attempts = 0`,
       ).bind(kind, channel, k, memberId, date, dutyId, ok ? "QUEUED" : "SUPPRESSED", due, deadline, at, ok ? null : "too_late_to_send", now, now));
     }
   };

@@ -44,7 +44,7 @@ No Redis or ORM. The self-hosted image is about 330 MB and uses about 100 MB of 
 ### Entry points
 | Entry | Path | Auth |
 |---|---|---|
-| Member API (LIFF) | `POST /api/status`, `/api/google/link-start`, `/api/checkin/start`, `/api/checkin/submit`, `/api/consent`; `GET /api/liff-config` | LINE ID token, verified with LINE |
+| Member API (LIFF) | `POST /api/status`, `/api/google/link-start`, `/api/google/link-finish`, `/api/checkin/start`, `/api/checkin/submit`, `/api/consent`; `GET /api/liff-config` | LINE ID token, verified with LINE |
 | Google sign-in | `GET /auth/google/admin`, `GET /auth/google/callback` | OIDC code + PKCE, single-use state |
 | Health | `GET /healthz` | none |
 | Admin API | `/admin/api/*` | Server-side session cookie + Origin check |
@@ -140,7 +140,7 @@ scripts/         create-admin.mjs, perf.mjs
 | CONFIRM | right after check-in or override: an **email receipt** (never LINE since 1.1) | `EC:<duty>` | 60 min |
 
 - **Channels:** every row has `channel` = `line` or `email`. Email copies of REMINDER/PROMPT/MISSED (keys `ER:` `EP:` `EM:`) are planned when Settings → *Email notices* is `fallback` (members not linked to LINE) or `all`. Email goes through `EmailClient` (SMTP via nodemailer on the Node server); links open the member page `/me`. A temporary SMTP error retries like LINE with the same Message-ID; a 5xx is final.
-- **Exactly-once planning:** the UNIQUE `dedupe_key` means a row is created once, so a restart never double-sends.
+- **Exactly-once planning:** the UNIQUE `dedupe_key` means a row is created once, so a restart never double-sends. A reminder cancelled because its day had no duties left, and never attempted, is reopened if the day gets duties again.
 - **Claiming:** each cron run leases up to 10 rows with a conditional `UPDATE` (lease 120 s), so overlapping runs cannot grab the same row.
 - **Re-check before send:** the sender re-reads the duty first. It suppresses the message if the member already checked in, and cancels it if the duty no longer exists.
 - **Idempotent retries:** target, payload and `X-Line-Retry-Key` are pinned before the first attempt and reused on every retry. Backoff 1, 2, 5, 10 min ±20% jitter, max 5 attempts, never past the deadline. A 429 honours `Retry-After`; other 4xx are terminal; a 409 counts as accepted only with a known request id.
@@ -183,7 +183,8 @@ Results: `ok` · `outside_geofence` · `low_accuracy` · `outside_window` · `re
 ```
 QR flyer / OA greeting ──▶ LIFF link page (in LINE) ──ID token──▶ /api/google/link-start ──▶ single-use state
    ──▶ phone's normal browser ──▶ Google (school account) ──▶ /auth/google/callback ──▶ email matches a roster member
-   ──▶ members.line_user_id = verified LINE user ──▶ "Linked" page; back in LINE the link page re-checks /api/status
+   ──▶ one-time token to that browser ──▶ "Finish in LINE" ──▶ LIFF link page ──ID token + token──▶ /api/google/link-finish
+   ──▶ same LINE account as at the start? ──▶ members.line_user_id = verified LINE user
 ```
 
 - Google refuses sign-in in in-app browsers, so the LIFF page opens the Google step with `liff.openWindow({ external: true })`.
@@ -191,6 +192,8 @@ QR flyer / OA greeting ──▶ LIFF link page (in LINE) ──ID token──�
 - State: 256-bit random, SHA-256 at rest, 10 min TTL, consumed atomically (`UPDATE … RETURNING`). PKCE S256.
 - The ID token comes straight from Google's token endpoint (TLS + client secret). Checked: `iss`, `aud`, `exp`,
   `email_verified`, and the email domain **and** `hd` claim are both in `GOOGLE_ALLOWED_DOMAINS`.
+- Finishing in LINE: the token (`link_confirmations`, SHA-256 at rest, 10 min, single use) is accepted only from the LINE account
+  that started the sign-in, so a sign-in link sent to somebody else cannot attach them to the sender's LINE account.
 - A LINE account linked to another member is refused. Re-linking a member replaces their old LINE account.
 - Admins use the same callback. The state is also bound to the browser by a `SameSite=Lax` cookie (login CSRF), and the
   email must belong to an active admin.
@@ -245,4 +248,4 @@ kubectl apply -k k8s/          # self-hosted on Kubernetes
 
 **Admin:** sign in with Google → define locations + geofence points on a map → import members (with school emails) → print the sign-up flyer → import roster or fill the duty sheet → preview → publish → monitor the dashboard (live states, anomalies, failed outbox rows) → override if needed → export CSV.
 
-**Member:** scan the flyer QR → LINE opens the link page (adds the OA as a friend) → sign in with the school Google account → receive pushes → tap Check in → LIFF gets the ID token + nonce + GPS → server verifies → result screen + CONFIRM push.
+**Member:** scan the flyer QR → LINE opens the link page (adds the OA as a friend) → sign in with the school Google account → tap Finish in LINE → receive pushes → tap Check in → LIFF gets the ID token + nonce + GPS → server verifies → result screen + CONFIRM push.

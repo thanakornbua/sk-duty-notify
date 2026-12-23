@@ -101,7 +101,9 @@ describe("member portal", () => {
     const state = new URL(((await res.json()) as any).url).searchParams.get("state")!;
     googleReturns({ email: "person2@school.test", hd: "school.test" });
     const cb = await call(line, clock, "GET", `/auth/google/callback?state=${state}&code=c`);
-    expect(cb.headers.get("location")).toContain("r=ok");
+    const to = cb.headers.get("location")!;
+    expect(to).toContain("r=finish");
+    expect((await call(line, clock, "POST", "/api/google/link-finish", { idToken: "tok:U002", token: to.split("#")[1] })).status).toBe(200);
     const session = cookieOf(cb, "__Host-sdn_member");
     expect(((await (await me(session, "GET", "/me/api/me")).json()) as any).member.linked).toBe(true);
   });

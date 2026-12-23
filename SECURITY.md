@@ -10,6 +10,7 @@ Include steps to reproduce and the affected version or commit. We aim to reply w
 
 - Member identity comes only from LINE ID tokens verified with LINE, never from a user id sent by the page.
 - LINE accounts are linked to members through Google sign-in (OIDC, authorization code + PKCE, single-use state).
+  The link is made only when the LINE account that started it brings back a one-time token (`/api/google/link-finish`).
   Only Workspace accounts on `GOOGLE_ALLOWED_DOMAINS` are accepted (email domain **and** `hd` claim).
 - Admin sessions: random 256-bit tokens, stored hashed, in `__Host-` HttpOnly Secure SameSite=Strict cookies.
   Every state-changing admin request must carry a same-origin `Origin`.

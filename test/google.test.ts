@@ -29,6 +29,11 @@ async function linkStart(n: number) {
 }
 const back = (state: string, extra = "&code=auth-code", headers: Record<string, string> = {}) =>
   call(line, clock, "GET", `/auth/google/callback?state=${encodeURIComponent(state)}${extra}`, undefined, headers);
+const finish = async (n: number, linkToken: string) => {
+  const res = await call(line, clock, "POST", "/api/google/link-finish", { idToken: token(n), token: linkToken });
+  return { status: res.status, body: (await res.json()) as any };
+};
+const lineOf = async (id: number) => (await db.prepare("SELECT line_user_id FROM members WHERE id = ?").bind(id).first<{ line_user_id: string | null }>())!.line_user_id;
 const landing = (res: Response) => new URL(res.headers.get("location")!, "https://x.test");
 
 beforeEach(async () => {
@@ -54,8 +59,13 @@ describe("member linking with Google", () => {
     googleReturns(person(1));
     const cb = await back(state);
     expect(cb.status).toBe(303);
-    expect(Object.fromEntries(landing(cb).searchParams)).toEqual({ r: "ok", name: "Person 1" });
-    expect((await db.prepare("SELECT line_user_id FROM members WHERE id = 1").first())!.line_user_id).toBe("U001");
+    expect(Object.fromEntries(landing(cb).searchParams)).toEqual({ r: "finish", name: "Person 1" });
+    expect(await lineOf(1)).toBeNull(); // nothing is linked until LINE brings the token back
+    const linkToken = landing(cb).hash.slice(1);
+    expect(await db.prepare("SELECT 1 FROM link_confirmations WHERE token_hash = ?").bind(linkToken).first()).toBeNull(); // hashed at rest
+    expect(await finish(1, linkToken)).toEqual({ status: 200, body: { linked: true, label: "Person 1", staffCode: "S001" } });
+    expect(await lineOf(1)).toBe("U001");
+    expect((await finish(1, linkToken)).body.error).toBe("bad_state"); // single use
     // PKCE: the verifier sent to Google hashes to the challenge in the authorization URL.
     const verifier = tokenRequests[0].get("code_verifier")!;
     const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
@@ -96,10 +106,33 @@ describe("member linking with Google", () => {
     expect(landing(await back(state, "&error=access_denied")).searchParams.get("r")).toBe("cancelled");
 
     ({ state } = await linkStart(1));
-    await back(state); // U001 -> member 1
+    await finish(1, landing(await back(state)).hash.slice(1)); // U001 -> member 1
     ({ state } = await linkStart(1));
     googleReturns(person(2)); // U001 signs in as member 2
     expect(landing(await back(state)).searchParams.get("r")).toBe("line_account_linked_elsewhere");
+  });
+
+  it("a sign-in link forwarded to another member cannot attach them to the sender's LINE account", async () => {
+    await db.prepare("UPDATE members SET line_user_id = 'U002' WHERE id = 2").run();
+    const { state } = await linkStart(3); // U003 starts it and sends the Google URL to member 2
+    googleReturns(person(2));
+    const linkToken = landing(await back(state)).hash.slice(1);
+    expect(await finish(2, linkToken)).toEqual({ status: 409, body: { error: "other_line_account" } }); // opened in member 2's own LINE
+    expect(await lineOf(2)).toBe("U002");
+    expect(await lineOf(3)).toBeNull();
+  });
+
+  it("the finishing token expires, needs a verified LINE account, and refuses a member deactivated meanwhile", async () => {
+    googleReturns(person(1));
+    const start = async () => landing(await back((await linkStart(1)).state)).hash.slice(1);
+    let t = await start();
+    clock.advance(11 * MIN);
+    expect((await finish(1, t)).body.error).toBe("bad_state");
+    t = await start();
+    expect((await call(line, clock, "POST", "/api/google/link-finish", { idToken: "forged", token: t })).status).toBe(401);
+    await db.prepare("UPDATE members SET active = 0 WHERE id = 1").run();
+    expect((await finish(1, t)).body.error).toBe("not_on_roster");
+    expect(await lineOf(1)).toBeNull();
   });
 
   it("an inactive member cannot link", async () => {
@@ -150,9 +183,11 @@ describe("admin sign-in with Google", () => {
   });
 
   it("an off-site `next` falls back to the dashboard", async () => {
-    const { state, cookie } = await startAdmin("//evil.example/");
     googleReturns({ email: "ops@school.test", hd: "school.test" });
-    expect(await (await back(state, "&code=c", { cookie })).text()).toContain('url=/dashboard"');
+    for (const next of ["//evil.example/", "/,/evil.example", "/\\evil.example", "/\t/evil.example", "https://evil.example"]) {
+      const { state, cookie } = await startAdmin(next);
+      expect([next, await (await back(state, "&code=c", { cookie })).text()]).toEqual([next, expect.stringContaining('url=/dashboard"')]);
+    }
   });
 
   it("password login is off unless ALLOW_PASSWORD_LOGIN=1", async () => {

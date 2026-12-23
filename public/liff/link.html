@@ -65,9 +65,17 @@ $("actions").append(go, el("p", { class: "helper" }, t("liff.link.external")), c
 
 try {
   if (await initLiff()) {
-    const d = await status();
-    if (d?.linked) linked(d);
-    else if (d) $("actions").hidden = false;
+    // Back from the browser after Google sign-in: this LINE account must be the one that started it (checked on the server).
+    const token = new URLSearchParams(location.search).get("finish");
+    if (token) history.replaceState(null, "", location.pathname);
+    const done = token ? await api("/api/google/link-finish", { token }) : null;
+    if (done?.status === 200) linked(done.data);
+    else {
+      const d = await status();
+      if (d?.linked && !done) linked(d);
+      else if (d) $("actions").hidden = false;
+      if (done) fail(done.data.error ?? done.status);
+    }
   }
 } catch (e) {
   show("msg", "error", t("liff.couldNotStart"), e.message);

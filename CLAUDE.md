@@ -14,7 +14,7 @@ TypeScript. `src/` is one Cloudflare Worker + D1 (HTTP API, static assets in `pu
 - Member page `/me` (src/portal.ts): Google sign-in with the roster email -> member session; own duties, attempts (no coordinates), browser check-in through the same verification (identity = the Google session, attempt `via` = web).
 - Branding: the school emblem (`public/brand/emblem-*`) everywhere in the UI; the SK app icon (`public/brand/logo*`, `favicon.ico`) ONLY as favicon / home-screen icon. Credits page `/credits` names the developer with the "thanakorn." wordmark (thanakorn. design system: Geist 600, ember dot), not "Tan".
 - Two admin pages: Roster (`/admin`, members only) and Duty sheet (`/sheet`, duties only: grid + file import). Duties from a file or the grid go through the same stage/publish importer.
-- Linking LINE to a member: Google sign-in with the member's school account; the roster email must match. Started from the LIFF link page (LINE ID token), finished in the phone's normal browser (Google blocks in-app browsers). No one-time codes.
+- Linking LINE to a member: Google sign-in with the member's school account; the roster email must match. Started from the LIFF link page (LINE ID token), continued in the phone's normal browser (Google blocks in-app browsers). The sign-in gives that browser a one-time token, and "Finish in LINE" brings it back: only the LINE account that started may use it. Members never type codes.
 - Check-in = LIFF page (ID token) or member page (Google session) -> server-issued nonce + browser geolocation. Never the LINE chat "location message".
 - Duty states: PENDING / CHECKED_IN (late flag, source gps|override) / MISSED / CANCELLED. Attempt results: ok / outside_geofence / low_accuracy / outside_window / rejected (+ reason).
 - Roster: long-format CSV/XLSX (one row per duty), parsed in the browser (`public/roster.js`), revalidated on the server. Dates not in any published file are UNKNOWN, never a day off.
@@ -35,7 +35,7 @@ TypeScript. `src/` is one Cloudflare Worker + D1 (HTTP API, static assets in `pu
 - Self-hosted runs exactly one replica (SQLite single writer; the scheduler must run once per minute).
 
 ## Scheduler
-- `outbox` rows with a UNIQUE `dedupe_key` (REMINDER R:member:date, PROMPT P:duty, MISSED M:duty): created once, so restarts never double-send.
+- `outbox` rows with a UNIQUE `dedupe_key` (REMINDER R:member:date, PROMPT P:duty, MISSED M:duty): created once, so restarts never double-send. Only a never-attempted reminder cancelled as `no_pending_duty` is reopened.
 - Claim up to `config.batchSize` per run with a conditional UPDATE lease. Re-read the duty before sending; suppress if checked in, cancel if the duty is gone.
 - Pin target + payload + `X-Line-Retry-Key` before the first attempt; reuse on retry. Retry 1, 2, 5, 10 min with jitter, max 5, deadline = duty end (reminder: first start). 429 honours Retry-After; other 4xx terminal; 409 accepted only with a known request id.
 

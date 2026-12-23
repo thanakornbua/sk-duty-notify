@@ -38,7 +38,7 @@ fetch("/admin/api/me", { credentials: "same-origin" }).then((r) => { if (r.ok) l
 
 function next() {
   const n = params.get("next") ?? "";
-  return n.startsWith("/") && !n.startsWith("//") ? n : "/dashboard"; // same-site paths only
+  return /^\/(?!\/)[A-Za-z0-9/_?=&.-]*$/.test(n) ? n : "/dashboard"; // same-site paths only (same rule as src/google.ts)
 }
 
 // Error coming back from Google (?error=code).

@@ -37,7 +37,7 @@
 </main>
 <script type="module">
 import { normalizeRows } from "/roster.js";
-import { api, bangkokToday, button, dataTable, el, notification, select, shell, tag, textInput } from "/admin-common.js";
+import { api, bangkokToday, button, dataTable, el, modal, notification, select, shell, tag, textInput } from "/admin-common.js";
 import { dayShort, errText, issueText, t } from "/i18n.js";
 
 await shell("/sheet");
@@ -50,13 +50,19 @@ const today = bangkokToday();
 const from = textInput({ id: "from", label: t("sheet.from"), type: "date", value: today });
 const to = textInput({ id: "to", label: t("sheet.to"), type: "date", value: addDays(today, 9) });
 let locPick = null;
-$("controls").append(from, to, button(t("act.load"), { kind: "tertiary", size: "md", onclick: load }));
+$("controls").append(from, to, button(t("act.load"), { kind: "tertiary", size: "md", onclick: reload }));
 
 /** state: data from the server + the ticks. key = staffCode|date|shift */
 let data = null, ticks = new Map(), staged = null, dirty = false;
 const keyOf = (code, date, shift) => `${code}|${date}|${shift}`;
 
 window.addEventListener("beforeunload", (e) => { if (dirty) e.preventDefault(); });
+
+/** The Load button: unpublished ticks are only thrown away after a yes. */
+async function reload() {
+  if (dirty && !(await modal({ title: t("sheet.discard.title"), body: el("p", { class: "body" }, t("sheet.discard.body")), primary: t("sheet.discard.yes"), danger: true }))) return;
+  load();
+}
 
 async function load() {
   $("msg").replaceChildren(); $("review").replaceChildren(); $("actions").replaceChildren(); staged = null;
@@ -99,7 +105,8 @@ function cell(m, date) {
     const input = el("input", { type: "checkbox", class: "cds--checkbox", id, checked: ticks.has(k), disabled: locked,
       title: locked ? t("sheet.locked") : null,
       onchange: (e) => {
-        if (e.target.checked) ticks.set(k, { new: true }); else ticks.delete(k);
+        // Ticking an existing duty again brings that duty back, with its own location and times.
+        if (e.target.checked) ticks.set(k, existing ?? { new: true }); else ticks.delete(k);
         dirty = true; staged = null; $("review").replaceChildren(); actions();
       } });
     box.append(el("div", { class: "cds--checkbox-wrapper" }, input,

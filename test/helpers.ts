@@ -11,7 +11,7 @@ import { sha256Hex } from "../src/util";
 
 export { MIN };
 export const db = env.DB;
-export const TABLES = ["member_sessions", "oauth_states", "settings", "admin_sessions", "admin_users", "audit_log", "webhook_events", "scheduler_heartbeat", "outbox", "checkins", "nonces", "duties", "roster_dates",
+export const TABLES = ["link_confirmations", "member_sessions", "oauth_states", "settings", "admin_sessions", "admin_users", "audit_log", "webhook_events", "scheduler_heartbeat", "outbox", "checkins", "nonces", "duties", "roster_dates",
   "import_batches", "geofence_points", "locations", "link_codes", "members"];
 export const D = "2026-03-02"; // default duty date (a Monday)
 export const LIFF = "test-liff";

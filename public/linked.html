@@ -21,7 +21,7 @@
 </main>
 <script type="module">
 // Result of the member's Google sign-in (opened in the phone's normal browser, not in LINE).
-// The query only carries a result code and the member's display name; both are shown as text.
+// The query only carries a result code and the member's display name; both are shown as text. The fragment carries the token.
 import { el, footer, langSwitch, notification } from "/admin-common.js";
 import { applyStatic, has, t } from "/i18n.js";
 
@@ -32,9 +32,13 @@ document.title = t("linked.title");
 const q = new URLSearchParams(location.search);
 const r = q.get("r") ?? "";
 const msg = document.getElementById("msg");
-if (r === "ok") {
-  msg.append(notification("success", t("liff.link.done.title", { name: (q.get("name") ?? "").slice(0, 100) }), t("linked.ok.b")),
-    el("a", { class: "cds--btn cds--btn--tertiary cds--btn--full", href: "/me", style: "margin-top:1rem" }, t("linked.portal")));
+const token = location.hash.slice(1);
+if (r === "finish" && token) {
+  // Not linked yet: LINE has to bring the one-time token back (see src/linking.ts).
+  const { liffId } = await fetch("/api/liff-config").then((x) => x.json()).catch(() => ({}));
+  msg.append(notification("info", t("linked.finish.t", { name: (q.get("name") ?? "").slice(0, 100) }), t("linked.finish.b")));
+  if (liffId) msg.append(el("a", { class: "cds--btn cds--btn--primary cds--btn--full", style: "margin-top:1rem",
+    href: `https://liff.line.me/${liffId}/link?finish=${encodeURIComponent(token)}` }, t("linked.finish.go")));
 } else {
   const k = `ge.${r}`;
   msg.append(notification("error", has(`${k}.t`) ? t(`${k}.t`) : t("liff.error"), has(`${k}.b`) ? t(`${k}.b`) : r),

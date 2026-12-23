@@ -2,16 +2,16 @@ import { adminByEmail, createSession, sessionCookie } from "./auth";
 import type { Clock } from "./clock";
 import { config } from "./config";
 import type { Env } from "./index";
-import { linkMemberByEmail } from "./linking";
+import { type LinkError, prepareLink } from "./linking";
 import { createMemberSession, memberByEmail, memberCookie } from "./portal";
 import { MIN } from "./time";
-import { sha256Hex } from "./util";
+import { randomToken, sha256Hex } from "./util";
 
 /**
  * Google sign-in (OpenID Connect, authorization code + PKCE).
  *  - Members: the LIFF link page (inside LINE, identity = LINE ID token) starts it, then opens the phone's normal browser,
- *    because Google refuses sign-in inside in-app browsers. The callback links the LINE user to the member whose
- *    roster email matches the Google account.
+ *    because Google refuses sign-in inside in-app browsers. The callback finds the member whose roster email matches the
+ *    Google account and hands the browser a one-time token; the link is made when that token comes back from LINE (linking.ts).
  *  - Admins: /auth/google/admin -> Google -> callback -> session cookie. The state is also bound to the browser by a cookie.
  *  - Member portal: /auth/google/member -> Google -> callback -> member session cookie (same browser binding).
  * Only accounts on GOOGLE_ALLOWED_DOMAINS are accepted (Workspace `hd` claim AND the email's domain).
@@ -29,7 +29,7 @@ export const googleHttp = { fetch: (input: RequestInfo, init?: RequestInit) => f
 
 export type GoogleError =
   | "google_not_configured" | "bad_state" | "cancelled" | "google_failed" | "email_not_verified" | "domain_not_allowed"
-  | "not_on_roster" | "line_account_linked_elsewhere" | "not_an_admin";
+  | "not_an_admin" | LinkError;
 
 type Purpose = "member" | "admin" | "portal";
 
@@ -40,7 +40,6 @@ export function allowedDomains(env: Env): string[] {
 }
 
 const b64url = (u: Uint8Array) => btoa(String.fromCharCode(...u)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-const randomToken = () => b64url(crypto.getRandomValues(new Uint8Array(32)));
 const redirectUri = (origin: string) => `${origin}/auth/google/callback`;
 
 /** Create a single-use state and return Google's authorization URL. */
@@ -125,7 +124,8 @@ function cookieValue(req: Request, name: string): string | null {
   return null;
 }
 
-const safeNext = (n: string | null | undefined) => (n && n.startsWith("/") && !n.startsWith("//") ? n : "/dashboard");
+/** A same-site path to land on, or the dashboard. Anything unusual is refused, never "cleaned up" into something else. */
+const safeNext = (n: string | null | undefined) => (n && /^\/(?!\/)[A-Za-z0-9/_?=&.-]*$/.test(n) ? n : "/dashboard");
 
 function redirect(location: string, cookies: string[] = []): Response {
   const h = new Headers({ location, "cache-control": "no-store" });
@@ -165,8 +165,8 @@ export async function callback(req: Request, env: Env, clock: Clock, meta: { ipH
   ).bind(now, await sha256Hex(state)).first<{ purpose: Purpose; line_user_id: string | null; code_verifier: string; next_path: string | null }>() : null;
 
   const meta2 = { ipHash: meta.ipHash, userAgent: req.headers.get("user-agent") };
-  const memberDone = (r: string, extra: Record<string, string> = {}, cookies: string[] = []) =>
-    redirect(`/linked?${new URLSearchParams({ r, ...extra })}`, cookies);
+  const memberDone = (r: string, extra: Record<string, string> = {}, cookies: string[] = [], hash = "") =>
+    redirect(`/linked?${new URLSearchParams({ r, ...extra })}${hash}`, cookies);
   const adminFail = (e: GoogleError) => redirect(`/login?error=${e}`, [clearStateCookie()]);
   const portalFail = (e: GoogleError) => redirect(`/me?error=${e}`, [clearStateCookie(PORTAL_STATE_COOKIE)]);
 
@@ -184,12 +184,13 @@ export async function callback(req: Request, env: Env, clock: Clock, meta: { ipH
   if (!who.ok) return fail(who.error);
 
   if (row.purpose === "member") {
-    const res = await linkMemberByEmail(db, clock, row.line_user_id!, who.email);
+    const res = await prepareLink(db, clock, row.line_user_id!, who.email);
     if (!res.ok) return memberDone(res.reason);
     // Also signed in to the member portal in this browser.
     const m = await memberByEmail(db, who.email);
     const token = m ? await createMemberSession(db, clock, m.id, meta2) : null;
-    return memberDone("ok", { name: res.label }, token ? [memberCookie(token)] : []);
+    // The one-time token goes in the fragment, so it stays out of server and proxy logs.
+    return memberDone("finish", { name: res.label }, token ? [memberCookie(token)] : [], `#${res.token}`);
   }
 
   if (row.purpose === "portal") {
@@ -211,5 +212,5 @@ export async function callback(req: Request, env: Env, clock: Clock, meta: { ipH
   const h = new Headers({ "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
   h.append("set-cookie", sessionCookie(token));
   h.append("set-cookie", clearStateCookie());
-  return new Response(`<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=${next.replace(/[^A-Za-z0-9/_?=&.-]/g, "")}"><title>Signing in…</title>`, { headers: h });
+  return new Response(`<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=${next}"><title>Signing in…</title>`, { headers: h });
 }

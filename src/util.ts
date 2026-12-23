@@ -12,3 +12,7 @@ export async function readJson(req: Request): Promise<Record<string, unknown> | 
 }
 
 export const isStr = (v: unknown, max = 200): v is string => typeof v === "string" && v.length > 0 && v.length <= max;
+
+/** 256-bit random token, base64url. */
+export const randomToken = () =>
+  btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
