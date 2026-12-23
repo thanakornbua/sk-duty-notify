@@ -4,77 +4,77 @@
 <title>SK Duty</title>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<script src="/theme.js"></script>
 <link rel="icon" type="image/svg+xml" href="/brand/logo.svg">
 <link rel="icon" type="image/png" sizes="32x32" href="/brand/logo-32.png">
 <link rel="apple-touch-icon" href="/brand/logo-180.png">
-<link rel="stylesheet" href="/vendor/carbon-styles.min.css">
-<link rel="stylesheet" href="/app.css">
+<link rel="stylesheet" href="/ui.css">
 </head>
 <body>
-<div class="lang-corner" id="lang"></div>
-<main class="page page--bare" style="max-width:56rem">
-  <img class="brand-hero" src="/brand/emblem-192.png" alt="" width="64" height="64">
-  <p class="helper" data-i18n="app.name"></p>
-  <h1 class="h1" data-i18n="me.title"></h1>
-  <div id="msg"></div>
+<div class="shell">
+  <div id="top"></div>
+  <main id="main" style="display:contents">
+    <div id="msg" hidden></div>
 
-  <!-- Signed out -->
-  <div id="signin" class="stack" hidden style="max-width:30rem">
-    <p class="body secondary" data-i18n="me.intro"></p>
-    <a class="cds--btn cds--btn--primary cds--btn--full" href="/auth/google/member" data-i18n="login.google"></a>
-  </div>
+    <!-- Signed out -->
+    <section id="signin" class="card" hidden>
+      <h1 data-i18n="me.title"></h1>
+      <p class="muted" data-i18n="me.intro"></p>
+      <a class="btn btn--default btn--lg" href="/auth/google/member" data-i18n="login.google"></a>
+    </section>
 
-  <!-- Signed in -->
-  <div id="portal" hidden>
-    <div class="who-line"><span class="body" id="who"></span><span class="grow"></span><span id="outSlot"></span></div>
-    <div id="lineNote" style="margin-top:1rem"></div>
+    <!-- Signed in -->
+    <div id="portal" style="display:contents" hidden>
+      <div class="page-head"><h1 id="who"></h1><p class="small muted" id="whoMore"></p></div>
 
-    <h2 class="h2" data-i18n="me.today"></h2>
-    <div id="consent" class="cds--tile stack" hidden>
-      <h3 class="h3" data-i18n="liff.consent.title"></h3>
-      <p class="body" id="consentText"></p>
-      <div id="acceptSlot"></div>
+      <section class="card" aria-labelledby="todayTitle">
+        <h2 id="todayTitle" data-i18n="me.today"></h2>
+        <div id="result" hidden></div>
+        <div id="todayDuties" style="display:grid;gap:.5rem"><div class="skeleton"></div></div>
+        <div id="consent" class="tone" style="border-radius:8px;padding:1rem;display:grid;gap:.75rem" hidden>
+          <h3 style="font-size:1rem" data-i18n="liff.consent.title"></h3>
+          <p class="small" id="consentText"></p>
+          <div id="acceptSlot"></div>
+        </div>
+        <div id="action" style="display:grid;gap:.5rem" hidden>
+          <div id="checkinSlot"></div>
+          <p class="small muted" id="hint"></p>
+        </div>
+        <div id="checkMsg" aria-live="polite" hidden></div>
+      </section>
+
+      <div id="lineNote" hidden></div>
+
+      <section class="card">
+        <div id="tabs"></div>
+        <div id="upcoming"><div class="skeleton"></div></div>
+        <div id="history" style="display:grid;gap:1rem"></div>
+      </section>
     </div>
-    <div id="todayDuties" class="stack"></div>
-    <div id="action" class="stack" style="margin-top:1rem;max-width:30rem" hidden>
-      <div id="checkinSlot"></div>
-      <p class="helper" id="hint"></p>
-    </div>
-    <div id="checkMsg" style="margin-top:1rem;max-width:30rem"></div>
-
-    <h2 class="h2" data-i18n="me.summary"></h2>
-    <p class="helper" id="range"></p>
-    <div class="kpis kpis--small" id="kpis" style="margin-top:.5rem"></div>
-
-    <h2 class="h2" data-i18n="me.upcoming"></h2>
-    <div id="upcoming"></div>
-    <h2 class="h2" data-i18n="me.history"></h2>
-    <div id="history"></div>
-  </div>
-</main>
+  </main>
+  <div id="foot"></div>
+</div>
 <script type="module">
 // Member portal: the member's own duties, check-in history and a browser check-in (Google session; no LINE needed).
-import { button, dataTable, el, face, footer, langSwitch, notification, tag } from "/admin-common.js";
+import { el, face } from "/admin-common.js";
 import { submitCheckin } from "/checkin.js";
 import { applyStatic, dateLong, has, hhmm, label, lang, t } from "/i18n.js";
+import { alert, btn, pageFoot, tabs, topbar } from "/ui.js";
 
 applyStatic();
 document.title = t("me.title");
-document.getElementById("lang").append(langSwitch());
-const foot = footer();
-foot.style.maxWidth = "56rem";
-document.body.append(foot);
 const $ = (id) => document.getElementById(id);
-const show = (id, kind, title, sub = "") => $(id).replaceChildren(...(kind ? [notification(kind, title, sub)] : []));
+$("foot").append(pageFoot());
+/** Fill a slot, or hide it when there is nothing to show (an empty grid row would leave a gap). */
+const put = (id, ...nodes) => { const n = nodes.filter(Boolean); $(id).replaceChildren(...n); $(id).hidden = !n.length; };
+const show = (id, kind, title, body) => put(id, kind && alert(kind, title, body));
+const clock = (ms) => `${hhmm(ms)}${lang() === "th" ? " น." : ""}`;
 
 async function call(method, path, body) {
   const res = await fetch(path, { method, credentials: "same-origin", headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
   return { status: res.status, data: await res.json().catch(() => ({})) };
 }
 
-const params = new URLSearchParams(location.search);
-const err = params.get("error");
+const err = new URLSearchParams(location.search).get("error");
 if (err) {
   show("msg", "error", has(`ge.${err}.t`) ? t(`ge.${err}.t`) : t("liff.error"), has(`ge.${err}.b`) ? t(`ge.${err}.b`) : err);
   history.replaceState(null, "", "/me");
@@ -83,22 +83,26 @@ if (err) {
 /* ------------------------------------------------------- today + check-in */
 const reason = (code) => (has(`lr.${code}.t`) ? [t(`lr.${code}.t`), t(`lr.${code}.b`)] : [t("liff.error"), String(code ?? "")]);
 let state = null, skew = 0, timer = null, busy = false, tick = () => {};
-const checkin = button(t("liff.checkIn"), { full: true });
+const checkin = btn(t("liff.checkIn"), { size: "lg" });
 $("checkinSlot").append(checkin);
-$("acceptSlot").append(button(t("liff.consent.accept"), { full: true, onclick: async () => { await call("POST", "/me/api/consent", {}); await loadToday(); } }));
+$("acceptSlot").append(btn(t("liff.consent.accept"), { size: "lg", onclick: async () => { await call("POST", "/me/api/consent", {}); await loadToday(); } }));
+
+const dutyCard = (d) => el("div", { class: `duty tone${d.mood ? ` tone--${d.mood}` : ""}` },
+  el("div", { class: "num" }, el("div", { class: "start" }, hhmm(d.startAt)), el("div", { class: "small" }, `– ${clock(d.endAt)}`)),
+  el("div", { class: "what" }, el("strong", {}, d.shiftName), el("div", { class: "small" }, d.location)),
+  face(d, 44) ?? el("span"),
+  el("div", { class: "state" }, d.status === "CHECKED_IN" ? t("liff.checkedIn", { time: hhmm(d.checkedInAt) })
+    : d.status === "MISSED" ? t("liff.missed") : t("liff.window", { from: hhmm(d.opensAt), to: hhmm(d.closesAt) })));
 
 async function loadToday() {
   const { status, data } = await call("POST", "/me/api/checkin/start", {});
   if (status !== 200) { const [a, b] = reason(data.error); show("checkMsg", "error", a, b); return; }
   state = data;
   skew = data.serverNow - Date.now();
-  $("consent").hidden = !data.needsConsent;
   $("consentText").textContent = data.consentText[lang()] ?? data.consentText.en;
-  $("todayDuties").replaceChildren(...(data.duties.length ? data.duties.map((d) => el("div", { class: "cds--tile" },
-    el("div", { class: "h3" }, `${d.shift} · ${hhmm(d.startAt)}–${hhmm(d.endAt)}`),
-    el("p", { class: "body secondary" }, d.location),
-    el("div", { style: "margin-top:.5rem" }, withFace(d, statusTag(d.status, d.late, d.checkedInAt, d), 40)))) : [el("p", { class: "body secondary" }, t("liff.noDuty"))]));
+  $("todayDuties").replaceChildren(...(data.duties.length ? data.duties.map(dutyCard) : [el("p", { class: "muted" }, t("liff.noDuty"))]));
   const cur = data.current && data.duties.find((d) => d.id === data.current.dutyId);
+  $("consent").hidden = !cur || !data.needsConsent;
   $("action").hidden = !cur || data.needsConsent;
   clearInterval(timer);
   if (!cur) return;
@@ -106,19 +110,10 @@ async function loadToday() {
     const now = Date.now() + skew;
     const open = now >= cur.opensAt && now <= cur.closesAt;
     checkin.disabled = busy || !open;
-    $("hint").textContent = open ? t("liff.onSite", { shift: cur.shift, location: cur.location }) : t("liff.opensAt", { time: hhmm(cur.opensAt) });
+    $("hint").textContent = open ? t("me.onSite", { location: cur.location }) : t("liff.opensAt", { time: hhmm(cur.opensAt) });
   };
   tick();
   timer = setInterval(tick, 5000);
-}
-
-const withFace = (d, node, size) => el("div", { class: "with-face" }, face(d, size), node);
-
-function statusTag(status, late, at, d) {
-  if (status === "CHECKED_IN") return tag(t("liff.checkedIn", { time: hhmm(at) }), late ? "magenta" : "green");
-  if (status === "MISSED") return tag(t("liff.missed"), "red");
-  if (d?.opensAt) return tag(t("liff.window", { from: hhmm(d.opensAt), to: hhmm(d.closesAt) }), "gray");
-  return tag(label("status", status.toLowerCase()), "gray");
 }
 
 const position = () => new Promise((resolve, reject) =>
@@ -128,6 +123,15 @@ checkin.addEventListener("click", async () => {
   busy = checkin.disabled = true;
   try { await attempt(); } finally { busy = checkin.disabled = false; tick(); }
 });
+
+/** The check-in just made: same panel as the top of the receipt email. */
+function showResult(d, receipt) {
+  put("result", el("div", { class: `result tone--${d.mood ?? "happy"}`, role: "status", tabindex: "-1" },
+    face({ ...d, mood: d.mood ?? "happy" }, 88),
+    el("div", { style: "margin-top:.5rem" }, t("liff.done.title")), el("div", { class: "time num" }, clock(d.checkedInAt)),
+    receipt ? el("p", { class: "small" }, t("liff.done.message")) : null));
+  $("result").firstChild.focus();
+}
 
 async function attempt() {
   show("checkMsg", "info", t("liff.locating"));
@@ -144,47 +148,63 @@ async function attempt() {
   const data = await submitCheckin((step, body) => call("POST", `/me/api/checkin/${step}`, body), state.current, coords);
   if (!data) { show("checkMsg", "error", t("liff.offline.title"), t("liff.offline.body")); return; }
   await Promise.all([loadToday(), loadRecords()]).catch(() => {}); // the result below matters more than a failed refresh
-  if (data.result === "ok") show("checkMsg", "success", t("liff.done.title"),
-    [data.duty ? `${data.duty.shift} · ${hhmm(data.duty.checkedInAt)}` : "",
-      data.confirmQueued ? t("liff.done.message") : ""].filter(Boolean).join(" · "));
+  if (data.result === "ok" && data.duty) { show("checkMsg", null); showResult(data.duty, data.confirmQueued); }
+  else if (data.result === "ok") show("checkMsg", "success", t("liff.done.title"));
   else if (data.result === "outside_geofence") show("checkMsg", "error", t("liff.far.title"), t("liff.far.body", { dist: Math.round(data.distanceM), radius: data.radiusM }));
   else if (data.result === "low_accuracy") show("checkMsg", "error", t("liff.imprecise.title"), t("liff.imprecise.body", { acc: Math.round(coords.accuracy), need: data.allowedAccuracyM }));
   else { const [a, b] = reason(data.reason ?? data.error); show("checkMsg", "error", a, b); }
 }
 
 /* ---------------------------------------------------------------- records */
+const FIRST = 10; // history rows shown before "Show all"
+let tab = "upcoming", all = false;
+
+/** "Mon" + "28 Dec" (the year only when it is not this year). */
+function dateCell(date, today) {
+  const f = (o) => new Intl.DateTimeFormat(lang() === "th" ? "th-TH" : "en-GB", { ...o, timeZone: "UTC" }).format(new Date(`${date}T00:00:00Z`));
+  return el("div", { class: "date" }, el("strong", {}, f({ day: "numeric", month: "short", ...(date.slice(0, 4) === today.slice(0, 4) ? {} : { year: "2-digit" }) })),
+    el("div", { class: "small muted" }, f({ weekday: "long" }).replace(/^วัน/, "")));
+}
+
+/** Why it took more than one try, or who recorded it. Nothing for a normal check-in. */
+function notes(d) {
+  const failed = d.attempts.filter((a) => a.result !== "ok"), last = failed.at(-1);
+  return [d.source === "override" ? t("me.override") : "",
+    last ? t("me.failedTries", { n: failed.length, why: label("result", last.result) + (last.reason ? ` (${label("reason", last.reason)})` : "") }) : ""].filter(Boolean);
+}
+
+const item = (d, today, status) => el("li", {}, dateCell(d.date, today),
+  el("div", { class: "what" }, el("strong", {}, d.shiftName), el("div", { class: "small muted num" }, `${hhmm(d.startAt)}–${clock(d.endAt)}`), el("div", { class: "small muted" }, d.location),
+    notes(d).map((n) => el("div", { class: "small muted" }, n))), status);
+
 async function loadRecords() {
   const { status, data } = await call("GET", "/me/api/records");
   if (status !== 200) return;
-  $("range").textContent = t("me.range", { from: dateLong(data.from), to: dateLong(data.to) });
-  const k = (n, key) => el("div", { class: "cds--tile" }, el("span", { class: "kpi" }, String(n)), el("span", { class: "helper" }, t(key)));
-  const past = data.duties.filter((d) => d.date < data.today || d.status !== "PENDING");
-  const kept = past.filter((d) => d.status === "CHECKED_IN").length;
-  $("kpis").replaceChildren(
-    k(past.length, "me.k.past"), k(kept, "me.k.checkedIn"), k(data.totals.late, "me.k.late"), k(data.totals.missed, "me.k.missed"),
-    k(data.duties.filter((d) => d.date > data.today).length, "me.k.upcoming"),
-    k(past.length ? `${Math.round((kept / past.length) * 100)}%` : "–", "me.k.rate"));
-
-  const when = (d) => [el("div", {}, dateLong(d.date)), el("span", { class: "helper" }, `${d.shift} · ${hhmm(d.startAt)}–${hhmm(d.endAt)}`)];
+  const past = data.duties.filter((d) => (d.date < data.today || d.status !== "PENDING"));
   const up = data.duties.filter((d) => d.date > data.today && d.status === "PENDING").reverse();
-  $("upcoming").replaceChildren(dataTable({
-    columns: [t("me.col.when"), t("me.col.location")],
-    rows: up.map((d) => [el("div", {}, ...when(d)), d.location]), empty: t("me.noUpcoming"),
-  }));
-  const hist = past;
-  $("history").replaceChildren(dataTable({
-    columns: [t("me.col.when"), t("me.col.location"), t("me.col.status"), t("me.col.attempts")],
-    rows: hist.map((d) => {
-      const last = d.attempts.at(-1);
-      return [el("div", {}, ...when(d)), d.location,
-        withFace(d, el("div", {}, statusTag(d.status, d.late, d.checkedInAt), d.source === "override" ? el("span", { class: "helper" }, t("me.override")) : "")),
-        d.attempts.length ? el("div", {}, String(d.attempts.length),
-          last && last.result !== "ok" ? el("span", { class: "helper" }, `${t("me.lastTry")}: ${label("result", last.result)}${last.reason ? ` (${label("reason", last.reason)})` : ""}`) : "") : "0"];
-    }),
-    empty: t("me.noHistory"),
-  }));
+  const empty = (key) => el("p", { class: "muted" }, t(key));
+
+  $("upcoming").replaceChildren(up.length ? el("ul", { class: "items" }, up.map((d) => item(d, data.today, null))) : empty("me.noUpcoming"));
+
+  const state = (d) => el("div", { class: `status num${d.status === "MISSED" ? " status--missed" : ""}` },
+    d.status === "CHECKED_IN" ? hhmm(d.checkedInAt) : d.status === "MISSED" ? t("liff.missed") : label("status", d.status.toLowerCase()), face(d, 32));
+  const draw = () => {
+    const rows = all ? past : past.slice(0, FIRST);
+    $("history").replaceChildren(...(past.length ? [
+      el("div", { class: "tally" }, ["happy", "meh", "angry"].map((mood) => el("div", { class: `tone--${mood} num` }, face({ mood }, 32), String(past.filter((d) => d.mood === mood).length)))),
+      el("p", { class: "small muted" }, t("me.kept", { n: past.filter((d) => d.status === "CHECKED_IN").length, total: past.length, from: dateLong(data.from) })),
+      el("ul", { class: "items" }, rows.map((d) => item(d, data.today, state(d)))),
+      rows.length < past.length ? btn(t("me.showAll", { n: past.length }), { variant: "outline", onclick: () => { all = true; draw(); } }) : "",
+    ].filter(Boolean) : [empty("me.noHistory")]));
+  };
+  draw();
+  if ($("tabs").firstChild) return; // a refresh keeps the open tab
+  $("tabs").append(tabs(t("me.title"), [{ id: "upcoming", label: t("me.upcoming"), panel: $("upcoming") }, { id: "history", label: t("me.history"), panel: $("history") }], tab));
 }
+
 const who = await call("GET", "/me/api/me").catch(() => null);
+const signOut = who?.status === 200 ? btn(t("act.signOut"), { variant: "ghost", onclick: async () => { await call("POST", "/me/api/logout"); location.replace("/me"); } }) : null;
+$("top").append(topbar(signOut));
 if (!who) {
   show("msg", "error", t("liff.offline.title"), t("liff.offline.load"));
 } else if (who.status !== 200) {
@@ -192,13 +212,12 @@ if (!who) {
 } else {
   $("portal").hidden = false;
   const m = who.data.member;
-  $("who").replaceChildren(el("strong", {}, m.label), " · ", el("span", { class: "mono" }, m.staffCode), m.group ? ` · ${m.group}` : "",
-    m.email ? el("span", { class: "helper", style: "display:block" }, m.email) : "");
-  $("outSlot").append(button(t("act.signOut"), { kind: "ghost", size: "sm", onclick: async () => { await call("POST", "/me/api/logout"); location.replace("/me"); } }));
+  $("who").textContent = m.label;
+  $("whoMore").textContent = [m.staffCode, m.group, m.email].filter(Boolean).join(" · ");
   if (!m.linked) {
     const cfg = await fetch("/api/liff-config").then((r) => r.json()).catch(() => ({}));
-    $("lineNote").append(notification("info", t("me.notLinked.t"), t("me.notLinked.b")),
-      cfg.liffId ? el("a", { class: "cds--link", href: `https://liff.line.me/${cfg.liffId}/link` }, t("me.linkLine")) : "");
+    put("lineNote", alert("info", t("me.notLinked.t"), t("me.notLinked.b"),
+      cfg.liffId ? btn(t("me.linkLine"), { variant: "outline", href: `https://liff.line.me/${cfg.liffId}/link` }) : null));
   }
   await Promise.all([loadToday(), loadRecords()]).catch(() => show("msg", "error", t("liff.offline.title"), t("liff.offline.load")));
 }

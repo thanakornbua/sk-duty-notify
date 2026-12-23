@@ -1,0 +1,98 @@
+/* Member-facing look: components modelled on shadcn/ui (card, button, badge, alert, tabs, item list, skeleton), written as plain
+   CSS because the pages have no build step. Colours are the app's own (same as the emails, src/email-render.ts). Token names
+   follow shadcn. Light and dark follow the device. Admin pages stay on Carbon and do not load this file. */
+@font-face { font-family: "IBM Plex Sans"; font-weight: 400; font-display: swap; src: url(https://1.www.s81c.com/common/carbon/plex/fonts/IBM-Plex-Sans/fonts/split/woff2/IBMPlexSans-Regular-Latin1.woff2) format("woff2"); unicode-range: u+0000-0dff, u+0e80-ffff; }
+@font-face { font-family: "IBM Plex Sans"; font-weight: 600; font-display: swap; src: url(https://1.www.s81c.com/common/carbon/plex/fonts/IBM-Plex-Sans/fonts/split/woff2/IBMPlexSans-SemiBold-Latin1.woff2) format("woff2"); unicode-range: u+0000-0dff, u+0e80-ffff; }
+@font-face { font-family: "IBM Plex Sans Thai"; font-weight: 400; font-display: swap; src: url(https://1.www.s81c.com/common/carbon/plex/fonts/IBM-Plex-Sans-Thai/fonts/complete/woff2/IBMPlexSansThai-Regular.woff2) format("woff2"); }
+@font-face { font-family: "IBM Plex Sans Thai"; font-weight: 600; font-display: swap; src: url(https://1.www.s81c.com/common/carbon/plex/fonts/IBM-Plex-Sans-Thai/fonts/complete/woff2/IBMPlexSansThai-SemiBold.woff2) format("woff2"); }
+
+:root {
+  color-scheme: light dark;
+  --background: #f4f4f4; --foreground: #161616; --card: #ffffff; --muted: #f4f4f4; --muted-foreground: #525252;
+  --border: #e0e0e0; --primary: #0f62fe; --primary-hover: #0050e6; --primary-foreground: #ffffff; --link: #0f62fe; --ring: #0f62fe;
+  --happy: #defbe6; --happy-foreground: #0e6027; --meh: #fcf4d6; --meh-foreground: #5c4400; --angry: #fff0f7; --angry-foreground: #9f1853;
+  --radius: 12px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #161616; --foreground: #f4f4f4; --card: #262626; --muted: #333333; --muted-foreground: #c6c6c6;
+    --border: #474747; --primary-hover: #2f78ff; --link: #78a9ff; --ring: #78a9ff;
+    --happy: #0b3a1c; --happy-foreground: #a7f0ba; --meh: #3f3105; --meh-foreground: #fddc69; --angry: #4a1230; --angry-foreground: #ffafd2;
+  }
+}
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--background); color: var(--foreground); font: 400 1rem/1.625 "IBM Plex Sans", "IBM Plex Sans Thai", "Noto Sans Thai", Thonburi, "Leelawadee UI", Tahoma, system-ui, sans-serif; -webkit-font-smoothing: antialiased; -webkit-text-size-adjust: 100%; }
+h1, h2, h3, p, ul, dl, dd { margin: 0; padding: 0; }
+h1 { font-size: 1.5rem; line-height: 2.125rem; font-weight: 600; }
+h2 { font-size: 1.125rem; line-height: 1.75rem; font-weight: 600; }
+a { color: var(--link); }
+:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.muted { color: var(--muted-foreground); }
+.small { font-size: .875rem; line-height: 1.5; }
+.num { font-variant-numeric: tabular-nums; }
+
+.shell { max-width: 35rem; margin: 0 auto; padding: .75rem .75rem 2rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+.topbar { display: flex; align-items: center; gap: .625rem; min-height: 3rem; font-weight: 600; }
+.topbar img { width: 2.25rem; height: 2.25rem; }
+.topbar .grow { flex: 1; }
+.page-head { padding: 0 .25rem; }
+.page-foot { display: flex; gap: .5rem; padding: .5rem .25rem; }
+
+.card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 1.25rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+
+.btn { display: inline-flex; align-items: center; justify-content: center; min-height: 2.5rem; padding: .375rem .875rem; border: 1px solid transparent; border-radius: 8px; background: none; color: inherit; font: inherit; font-size: .875rem; font-weight: 600; text-decoration: none; cursor: pointer; transition: background-color .15s; }
+.btn--default { background: var(--primary); color: var(--primary-foreground); }
+.btn--outline { border-color: var(--border); background: var(--card); }
+.btn--ghost { color: var(--link); padding-inline: .625rem; }
+.btn--lg { width: 100%; min-height: 3rem; font-size: 1rem; }
+.btn:disabled { background: var(--muted); color: var(--muted-foreground); cursor: not-allowed; }
+@media (hover: hover) { .btn--default:hover:not(:disabled) { background: var(--primary-hover); } .btn--outline:hover, .btn--ghost:hover { background: var(--muted); } }
+
+.badge { display: inline-block; padding: 0 .5rem; border-radius: 6px; background: var(--muted); color: var(--muted-foreground); font-size: .8125rem; line-height: 1.5rem; font-weight: 600; white-space: nowrap; }
+
+.alert { display: grid; grid-template-columns: 1.25rem minmax(0, 1fr); gap: 0 .75rem; padding: .875rem 1rem; border: 1px solid var(--border); border-radius: 8px; background: var(--card); font-size: .875rem; line-height: 1.5; }
+.alert svg { width: 1.25rem; height: 1.25rem; margin-top: .0625rem; }
+.alert strong { font-weight: 600; }
+.alert .btn { margin: .75rem 0 0; }
+.alert--error { background: var(--angry); color: var(--angry-foreground); border-color: transparent; }
+
+.tone { background: var(--muted); }
+.tone--happy { background: var(--happy); color: var(--happy-foreground); }
+.tone--meh { background: var(--meh); color: var(--meh-foreground); }
+.tone--angry { background: var(--angry); color: var(--angry-foreground); }
+
+/* A duty: start time first, like the block in the emails. */
+.duty { display: grid; grid-template-columns: 5rem minmax(0, 1fr) auto; gap: 0 .75rem; align-items: center; padding: .875rem 1rem; border-radius: 8px; }
+.duty .start { font-size: 1.375rem; line-height: 1.75rem; font-weight: 600; }
+.duty .what { color: var(--foreground); align-self: start; }
+.duty .what strong { display: block; font-weight: 600; line-height: 1.75rem; }
+.duty .state { grid-column: 1 / -1; margin-top: .5rem; font-size: .875rem; font-weight: 600; }
+.duty:not([class*="tone--"]) .state { font-weight: 400; color: var(--muted-foreground); }
+
+/* Result of a check-in, same as the top of the receipt email. */
+.result { display: grid; justify-items: center; padding: 1.25rem 1rem; border-radius: 8px; text-align: center; }
+.result .time { font-size: 2.25rem; line-height: 3rem; font-weight: 600; }
+.face { display: block; flex: none; }
+
+.tabs { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: .25rem; padding: .25rem; border-radius: 10px; background: var(--muted); }
+.tabs button { min-height: 2.5rem; border: 0; border-radius: 7px; background: none; color: var(--muted-foreground); font: inherit; font-size: .875rem; font-weight: 600; cursor: pointer; }
+.tabs button[aria-selected="true"] { background: var(--card); color: var(--foreground); box-shadow: 0 1px 2px rgb(0 0 0 / .16); }
+
+.tally { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; }
+.tally > div { display: flex; align-items: center; justify-content: center; gap: .625rem; padding: .75rem .25rem; border-radius: 8px; font-size: 1.375rem; line-height: 2rem; font-weight: 600; }
+
+.items { list-style: none; }
+.items li { display: grid; grid-template-columns: 4.75rem minmax(0, 1fr) auto; gap: 0 .75rem; align-items: center; padding: .75rem 0; border-top: 1px solid var(--border); }
+.items li:first-child { border-top: 0; padding-top: 0; }
+.items li:last-child { padding-bottom: 0; }
+.items .date { align-self: start; }
+.items .date strong, .items .what strong { display: block; font-weight: 600; font-size: .9375rem; line-height: 1.5rem; }
+.items .status { display: flex; align-items: center; gap: .5rem; font-size: .9375rem; font-weight: 600; }
+.items .status--missed { color: var(--angry-foreground); }
+
+.skeleton { height: 4.75rem; border-radius: 8px; background: var(--muted); animation: pulse 1.6s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .5; } }
+@media (prefers-reduced-motion: reduce) { .skeleton { animation: none; } .btn { transition: none; } }
+@media (min-width: 40rem) { .shell { padding-top: 1.25rem; } .card { padding: 1.5rem; } }
+@media (max-width: 22.5rem) { .shell { padding-inline: .5rem; } .card { padding: 1rem; } .items li { gap: 0 .5rem; } .items .status { gap: .375rem; } }

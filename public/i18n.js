@@ -36,14 +36,13 @@ const D = {
     "err.email_send_failed": "The mail server refused the message.",
     // Member portal
     "me.title": "My duties", "me.intro": "Sign in with your school Google account to see your duties and check-in history, and to check in from this browser.",
-    "me.today": "Today", "me.summary": "My record", "me.upcoming": "Upcoming duties", "me.history": "History",
+    "me.today": "Today", "me.upcoming": "Upcoming", "me.history": "History",
     "me.notLinked.t": "LINE not linked", "me.notLinked.b": "You can check in here. To also get notices in LINE, open the link page in LINE.",
-    "me.linkLine": "Link LINE →", "me.locOff": "Allow location for this site in your browser settings, then try again.",
-    "me.range": "{from} to {to}", "me.k.past": "Duties so far", "me.k.checkedIn": "Checked in", "me.k.late": "Late", "me.k.missed": "Missed",
-    "me.k.upcoming": "Upcoming", "me.k.rate": "Attendance",
-    "me.col.when": "When", "me.col.location": "Location", "me.col.status": "Status", "me.col.attempts": "Check-in attempts",
+    "me.linkLine": "Link LINE", "me.onSite": "Be at {location}, outdoors if you can.", "me.kept": "Checked in for {n} of {total} duties since {from}.", "me.showAll": "Show all {n}", "me.failedTries": "Failed tries: {n}, last: {why}", "me.locOff": "Allow location for this site in your browser settings, then try again.",
+
+
     "me.noUpcoming": "No upcoming duties on the published roster.", "me.noHistory": "No duties yet.",
-    "me.override": "Recorded by a coordinator", "dash.email": "email", "me.lastTry": "Last try",
+    "me.override": "Recorded by a coordinator", "dash.email": "email",
     // Google sign-in (members and admins)
     "login.google": "Sign in with Google", "login.googleHint": "Use your school Google account ({domains}).",
     "login.passwordTitle": "Emergency sign-in with a password",
@@ -155,7 +154,6 @@ const D = {
     "members.save": "Add or update", "members.saved": "Saved", "members.notSaved": "Not saved", "members.needCode": "Use 1–32 letters, digits, dots, dashes or underscores.",
     "members.needName": "Enter a name.", "members.linked": "Linked", "members.notLinked": "Not linked", "members.consentGiven": "Given",
     "members.consentNot": "Not yet", "members.none": "No members yet.",
-    
     
     "loc.title": "Locations", "loc.location": "Location", "loc.choose": "Choose a location", "loc.noneYet": "No locations yet", "loc.new": "New location",
     "loc.code": "Code", "loc.codeHelp": "Used in the roster, e.g. sk-school", "loc.name": "Name", "loc.accuracy": "Allowed GPS accuracy (m)",
@@ -276,14 +274,13 @@ const D = {
     "err.email_send_failed": "เซิร์ฟเวอร์อีเมลปฏิเสธข้อความ",
     // Member portal
     "me.title": "เวรของฉัน", "me.intro": "เข้าสู่ระบบด้วยบัญชี Google ของโรงเรียน เพื่อดูเวรและประวัติการเช็กอิน และเช็กอินจากเบราว์เซอร์นี้",
-    "me.today": "วันนี้", "me.summary": "สรุปของฉัน", "me.upcoming": "เวรที่จะถึง", "me.history": "ประวัติ",
+    "me.today": "วันนี้", "me.upcoming": "เวรที่จะถึง", "me.history": "ประวัติ",
     "me.notLinked.t": "ยังไม่ได้เชื่อม LINE", "me.notLinked.b": "เช็กอินที่หน้านี้ได้ หากต้องการรับแจ้งเตือนทาง LINE ด้วย ให้เปิดหน้าเชื่อมบัญชีใน LINE",
-    "me.linkLine": "เชื่อม LINE →", "me.locOff": "อนุญาตตำแหน่งสำหรับเว็บไซต์นี้ในการตั้งค่าเบราว์เซอร์ แล้วลองใหม่",
-    "me.range": "{from} ถึง {to}", "me.k.past": "เวรที่ผ่านมา", "me.k.checkedIn": "เช็กอินแล้ว", "me.k.late": "สาย", "me.k.missed": "ขาด",
-    "me.k.upcoming": "ที่จะถึง", "me.k.rate": "อัตราการมา",
-    "me.col.when": "วันเวลา", "me.col.location": "จุดเวร", "me.col.status": "สถานะ", "me.col.attempts": "จำนวนครั้งที่เช็กอิน",
+    "me.linkLine": "เชื่อม LINE", "me.onSite": "กรุณาอยู่ที่{location} และอยู่กลางแจ้งถ้าทำได้", "me.kept": "เช็กอินแล้ว {n} จาก {total} เวร ตั้งแต่ {from}", "me.showAll": "ดูทั้งหมด {n} เวร", "me.failedTries": "ไม่ผ่าน {n} ครั้ง ล่าสุด: {why}", "me.locOff": "อนุญาตตำแหน่งสำหรับเว็บไซต์นี้ในการตั้งค่าเบราว์เซอร์ แล้วลองใหม่",
+
+
     "me.noUpcoming": "ไม่มีเวรที่จะถึงในตารางที่เผยแพร่", "me.noHistory": "ยังไม่มีเวร",
-    "me.override": "บันทึกโดยผู้ดูแล", "dash.email": "อีเมล", "me.lastTry": "ครั้งล่าสุด",
+    "me.override": "บันทึกโดยผู้ดูแล", "dash.email": "อีเมล",
     // Google sign-in (members and admins)
     "login.google": "เข้าสู่ระบบด้วย Google", "login.googleHint": "ใช้บัญชี Google ของโรงเรียน ({domains})",
     "login.passwordTitle": "เข้าสู่ระบบด้วยรหัสผ่าน (กรณีฉุกเฉิน)",
@@ -395,7 +392,6 @@ const D = {
     "members.save": "เพิ่มหรือแก้ไข", "members.saved": "บันทึกแล้ว", "members.notSaved": "ไม่ได้บันทึก", "members.needCode": "ใช้ตัวอักษร ตัวเลข จุด ขีด หรือขีดล่าง 1–32 ตัว",
     "members.needName": "กรุณากรอกชื่อ", "members.linked": "เชื่อมแล้ว", "members.notLinked": "ยังไม่เชื่อม", "members.consentGiven": "ยินยอมแล้ว",
     "members.consentNot": "ยังไม่ยินยอม", "members.none": "ยังไม่มีสมาชิก",
-    
     
     "loc.title": "จุดเวร", "loc.location": "จุดเวร", "loc.choose": "เลือกจุดเวร", "loc.noneYet": "ยังไม่มีจุดเวร", "loc.new": "สร้างจุดเวรใหม่",
     "loc.code": "รหัส", "loc.codeHelp": "ใช้ในตารางเวร เช่น sk-school", "loc.name": "ชื่อ", "loc.accuracy": "ความแม่นยำ GPS ที่ยอมรับ (ม.)",

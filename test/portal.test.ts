@@ -49,6 +49,7 @@ describe("member portal", () => {
     expect(who.member).toMatchObject({ staffCode: "S001", label: "Person 1", email: "person1@school.test", linked: true });
     const rec = (await (await me(session, "GET", "/me/api/records")).json()) as any;
     expect(rec.duties.map((d: any) => d.shift).sort()).toEqual(["AM", "PM"]);
+    expect(rec.duties.every((d: any) => d.shiftName === d.shift)).toBe(true); // the code, until management names the shift
     expect(rec.totals).toMatchObject({ total: 2, pending: 2, checkedIn: 0 });
     expect(JSON.stringify(rec)).not.toMatch(/"lat"|"lng"/);
   });

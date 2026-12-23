@@ -1,6 +1,7 @@
 import type { Clock } from "./clock";
 import { config } from "./config";
 import { moodOf } from "./mood";
+import { shiftLabel } from "./settings";
 import { nearestPoint, type Point } from "./geo";
 import type { LineClient } from "./line";
 import { bangkokDateOf, MIN } from "./time";
@@ -54,7 +55,7 @@ export async function identify(db: D1Database, line: LineClient, idToken: unknow
 const view = (d: DutyRow, now: number) => {
   const w = windowOf(d);
   return {
-    id: d.id, date: d.duty_date, shift: d.shift, location: d.location, startAt: d.start_at, endAt: d.end_at,
+    id: d.id, date: d.duty_date, shift: d.shift, shiftName: shiftLabel(d.shift), location: d.location, startAt: d.start_at, endAt: d.end_at,
     opensAt: w.opensAt, closesAt: w.closesAt, status: d.status, checkedInAt: d.checked_in_at, late: d.late === 1, mood: moodOf(d),
     open: d.status === "PENDING" && now >= w.opensAt && now <= w.closesAt,
   };
