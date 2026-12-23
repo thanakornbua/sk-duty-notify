@@ -14,6 +14,7 @@ export interface DutyInfo {
 /** LINE buttons template limits (no title, no image). */
 export const LIMITS = { buttonsText: 160, label: 20, altText: 400, uri: 1000, text: 5000 };
 
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const clip = (s: string, n: number) => (s.length <= n ? s : s.slice(0, n - 1) + "…");
 
 /**
@@ -62,6 +63,10 @@ export function buildEmail(
   const at = (ms: number) => `${bangkokTimeOf(ms)}${E.timeSuffix}`;
   const span = (d: DutyInfo) => `${bangkokTimeOf(d.start_at)}–${bangkokTimeOf(d.end_at)}${E.timeSuffix}`;
   const date = dateLabel(dutyDate, lang).trim();
+  const block = (d: DutyInfo) => ({
+    start: bangkokTimeOf(d.start_at), end: at(d.end_at), shift: shiftLabel(d.shift), location: d.location,
+    line: `${shiftLabel(d.shift)} · ${span(d)} · ${d.location}`,
+  });
   const base = {
     lang, linkHint: E.linkHint, emblemUrl: `${publicUrl.replace(/\/+$/, "")}/brand/emblem-96.png`,
     footer: { note: E.autoNote, linkLabel: E.ctaDuties, url },
@@ -72,7 +77,7 @@ export function buildEmail(
       ...base, subject: E.reminderSubject(dateLabel(dutyDate, lang)), title: E.reminderTitle(dateLabel(dutyDate, lang)),
       preheader: duties.map((d) => `${shiftLabel(d.shift)} ${span(d)}`).join(" · "),
       intro: E.reminderIntro,
-      list: duties.map((d) => `${shiftLabel(d.shift)} · ${span(d)} · ${d.location}`),
+      duties: duties.map(block), dutiesListed: true,
       note: E.windowNote(config.earlyGraceMinutes),
       cta: { label: E.ctaDuties, url },
     };
@@ -84,11 +89,12 @@ export function buildEmail(
       doc = {
         ...base, subject: E.receiptSubject(shift, date), title: E.receiptTitle,
         preheader: `${shift} · ${at(d.checked_in_at ?? d.start_at)} · ${late ? E.late : E.onTime}`,
-        badge: { text: late ? E.late : E.onTime, tone: late ? "magenta" : "green" },
+        badge: { text: cap(late ? E.late : E.onTime), tone: late ? "magenta" : "green" },
+        hero: { label: L.checkedIn, value: at(d.checked_in_at ?? d.start_at) },
         rows: [
           ...(member ? [[L.member, `${member.label} (${member.staff_code})`] as [string, string]] : []),
           [L.duty, `${shift} · ${span(d)}`], [L.date, date], [L.location, d.location],
-          [L.checkedIn, `${at(d.checked_in_at ?? d.start_at)} (${late ? E.late : E.onTime})`],
+          [L.checkedIn, `${at(d.checked_in_at ?? d.start_at)} (${late ? E.late : E.onTime})`, "text"],
           [L.method, d.source === "override" ? E.override : E.gps],
           [L.receiptNo, receiptNo(d)],
         ],
@@ -103,8 +109,9 @@ export function buildEmail(
         subject: prompt ? E.promptSubject(shift, start) : E.missedSubject(shift),
         title: prompt ? E.promptTitle(shift, start) : E.missedTitle(shift),
         preheader: `${shift} · ${span(d)} · ${d.location}`,
-        intro: (prompt ? M.prompt : M.missed)(shift, start, d.location),
-        rows: [[L.duty, `${shift} · ${span(d)}`], [L.date, date], [L.location, d.location],
+        intro: prompt ? E.promptIntro : E.missedIntro,
+        duties: [block(d)], dutyTone: prompt ? "gray" : "magenta",
+        rows: [[L.duty, `${shift} · ${span(d)}`, "text"], [L.date, date], [L.location, d.location, "text"],
           [L.window, `${bangkokTimeOf(d.start_at - config.earlyGraceMinutes * 60_000)}–${bangkokTimeOf(d.end_at)}${E.timeSuffix}`]],
         cta: { label: E.ctaCheckIn, url },
       };

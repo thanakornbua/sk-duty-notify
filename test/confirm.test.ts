@@ -56,6 +56,7 @@ describe("check-in receipt (email)", () => {
     expect(html).toContain(`src="${URL_}/brand/emblem-96.png"`);
     expect(html).toContain(`href="${URL_}/me"`);
     expect(html).toContain("ตรงเวลา");
+    expect(html).toMatch(/>06:40 น\.<\/div>/); // the check-in time leads the receipt
     expect(text).toContain('Gate <b>"1"</b> & co'); // the text part is plain
   });
 
