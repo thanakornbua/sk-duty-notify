@@ -4,74 +4,76 @@
 <title>SK Duty</title>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<script src="/theme.js"></script>
 <link rel="icon" type="image/svg+xml" href="/brand/logo.svg">
 <link rel="icon" type="image/png" sizes="32x32" href="/brand/logo-32.png">
 <link rel="apple-touch-icon" href="/brand/logo-180.png">
-<link rel="stylesheet" href="/vendor/carbon-styles.min.css">
-<link rel="stylesheet" href="/app.css">
+<link rel="stylesheet" href="/ui.css">
 <script src="https://static.line-scdn.net/liff/edge/versions/2.24.0/sdk.js"></script>
 </head>
 <body>
-<main class="page page--bare page--narrow" id="main">
-  <img class="brand-hero" src="/brand/emblem-192.png" alt="" width="64" height="64">
-  <p class="helper" id="who" data-i18n="app.name"></p>
-  <h1 class="h1" data-i18n="liff.checkin.title"></h1>
-  <div id="consent" class="cds--tile stack" hidden>
-    <h2 class="h3" data-i18n="liff.consent.title"></h2>
-    <p class="body" id="consentText"></p>
-    <div id="acceptSlot"></div>
-  </div>
-  <div id="duties" class="stack"></div>
-  <div id="action" class="stack" style="margin-top:1.5rem" hidden>
-    <div id="checkinSlot"></div>
-    <p class="helper" id="hint"></p>
-  </div>
-  <div id="msg" style="margin-top:1rem"></div>
-  <div id="refreshSlot"></div>
-</main>
-<main class="page page--bare page--narrow" id="done" hidden></main>
+<div class="shell">
+  <div id="top"></div>
+  <main id="main" class="stack">
+    <div class="page-head"><h1 id="who" data-i18n="liff.checkin.title"></h1><p class="small muted num" id="whoMore"></p></div>
+    <section class="card" id="today" aria-labelledby="todayTitle">
+      <h2 id="todayTitle" data-i18n="me.today"></h2>
+      <div id="duties" class="stack stack--tight"><div class="skeleton"></div></div>
+      <div id="consent" class="notice" hidden>
+        <h3 data-i18n="liff.consent.title"></h3>
+        <p class="small" id="consentText"></p>
+        <div id="acceptSlot"></div>
+      </div>
+      <div id="action" class="stack stack--tight" hidden>
+        <div id="checkinSlot"></div>
+        <p class="small muted" id="hint"></p>
+      </div>
+    </section>
+    <div id="msg" aria-live="polite" hidden></div>
+  </main>
+  <main id="done" hidden></main>
+  <div id="foot"></div>
+</div>
 <script type="module">
-import { button, el, face, tag } from "/admin-common.js";
-import { has, lang, t } from "/i18n.js";
-import { $, api, hhmm, initLiff, setupPage, show } from "./liff.js";
+import { el } from "/admin-common.js";
+import { has, hhmm, lang, t } from "/i18n.js";
+import { btn, dutyCard, put, resultPanel, show } from "/ui.js";
+import { $, api, initLiff, setupPage } from "./liff.js";
 import { submitCheckin } from "/checkin.js";
 
 setupPage();
 document.title = t("liff.checkin.title");
 const reason = (code) => (has(`lr.${code}.t`) ? [t(`lr.${code}.t`), t(`lr.${code}.b`)] : [t("liff.error"), String(code ?? "")]);
 let state = null, skew = 0, timer = null, busy = false, tick = () => {};
-const checkin = button(t("liff.checkIn"), { full: true });
+const checkin = btn(t("liff.checkIn"), { size: "lg" });
 $("checkinSlot").append(checkin);
-$("acceptSlot").append(button(t("liff.consent.accept"), { full: true, onclick: async () => { await api("/api/consent"); await load(); } }));
+$("acceptSlot").append(btn(t("liff.consent.accept"), { size: "lg", onclick: async () => { 
+  try { show("msg", null); await api("/api/consent"); await load(); } catch { show("msg", "error", t("liff.offline.title"), t("liff.offline.load")); }
+ } }));
 
 async function load() {
   const { status, data } = await api("/api/checkin/start");
-  if (status === 403 && data.error === "not_linked") { show("msg", "warning", t("liff.notLinked.title"), t("liff.notLinked.body")); return; }
   if (status !== 200) {
-    const [a, b] = reason(data.error);
-    show("msg", "error", a, b);
-    $("refreshSlot").replaceChildren(button(t("liff.refresh"), { kind: "tertiary", full: true, onclick: () => location.reload() }));
+    $("today").hidden = true;
+    if (data.error === "not_linked") {
+      show("msg", "info", t("liff.notLinked.title"), t("liff.notLinked.body"), btn(t("me.linkLine"), { href: "/liff/link" }));
+    } else {
+      const [a, b] = reason(data.error);
+      show("msg", "error", a, b, btn(t("liff.refresh"), { variant: "outline", onclick: () => location.reload() }));
+    }
     return;
   }
   state = data;
   skew = data.serverNow - Date.now();
-  $("who").textContent = `${data.member.label} · ${data.member.staffCode}`;
-  $("consent").hidden = !data.needsConsent;
+  $("who").textContent = data.member.label;
+  $("whoMore").textContent = data.member.staffCode;
   $("consentText").textContent = data.consentText[lang()] ?? data.consentText.en;
   render();
 }
 
 function render() {
-  $("duties").replaceChildren(...(state.duties.length ? state.duties.map((d) => el("div", { class: "cds--tile" },
-    el("div", { class: "h3" }, `${d.shift} · ${hhmm(d.startAt)}–${hhmm(d.endAt)}`),
-    el("p", { class: "body secondary" }, d.location),
-    el("div", { class: "with-face", style: "margin-top:.5rem" }, face(d, 40), d.status === "CHECKED_IN"
-      ? tag(t("liff.checkedIn", { time: hhmm(d.checkedInAt) }), d.late ? "magenta" : "green")
-      : d.status === "MISSED" ? tag(t("liff.missed"), "red")
-      : tag(t("liff.window", { from: hhmm(d.opensAt), to: hhmm(d.closesAt) }), "gray"))))
-    : [el("p", { class: "body secondary" }, t("liff.noDuty"))]));
+  $("duties").replaceChildren(...(state.duties.length ? state.duties.map(dutyCard) : [el("p", { class: "muted" }, t("liff.noDuty"))]));
   const cur = state.current && state.duties.find((d) => d.id === state.current.dutyId);
+  $("consent").hidden = !cur || !state.needsConsent;
   $("action").hidden = !cur || state.needsConsent;
   clearInterval(timer);
   if (!cur) return;
@@ -79,34 +81,24 @@ function render() {
     const now = Date.now() + skew;
     const open = now >= cur.opensAt && now <= cur.closesAt;
     checkin.disabled = busy || !open;
-    $("hint").textContent = open ? t("liff.onSite", { shift: cur.shift, location: cur.location }) : t("liff.opensAt", { time: hhmm(cur.opensAt) });
+    $("hint").textContent = open ? t("me.onSite", { location: cur.location }) : t("liff.opensAt", { time: hhmm(cur.opensAt) });
   };
   tick();
   timer = setInterval(tick, 5000);
 }
 
-/** Full-page "done" view after a successful (or already recorded) check-in. */
+/** Full-page view after a successful (or already recorded) check-in. */
 function done(res) {
-  const d = res.duty;
-  const fact = (k, v) => [el("dt", { class: "body" }, t(k)), el("dd", { class: "body" }, v)];
   const already = res.reason === "already_checked_in";
-  $("done").replaceChildren(
-    face({ ...d, mood: d.mood ?? "happy" }, 128),
-    el("h1", { class: "h1" }, t("liff.done.title")),
-    el("dl", { class: "facts" },
-      ...fact("liff.done.duty", `${d.shift} · ${hhmm(d.startAt)}–${hhmm(d.endAt)}`),
-      ...fact("liff.done.location", d.location),
-      ...fact("liff.done.time", `${hhmm(d.checkedInAt)}${lang() === "th" ? " น." : ""}`),
-      ...(res.distanceM != null && !already ? fact("liff.done.distance", `${Math.round(res.distanceM)} ${lang() === "th" ? "ม." : "m"}`) : [])),
-    el("div", { id: "doneMsg" }),
-    el("div", { class: "stack", style: "margin-top:1.5rem" },
-      button(t("liff.done.close"), { full: true, onclick: () => (liff.isInClient() ? liff.closeWindow() : window.close()) }),
-      button(t("liff.done.duties"), { kind: "tertiary", full: true, onclick: () => { $("done").hidden = true; $("main").hidden = false; load(); } })));
+  const panel = resultPanel(res.duty, already ? t("liff.done.already") : res.confirmQueued ? t("liff.done.message") : "");
+  put("done", el("section", { class: "card" }, panel, dutyCard(res.duty),
+    res.distanceM != null && !already ? el("p", { class: "small muted" }, `${t("liff.done.distance")}: ${Math.round(res.distanceM)} ${lang() === "th" ? "ม." : "m"}`) : null,
+    el("div", { class: "stack stack--tight" },
+      btn(t("liff.done.close"), { size: "lg", onclick: () => (liff.isInClient() ? liff.closeWindow() : window.close()) }),
+      btn(t("liff.done.duties"), { variant: "outline", size: "lg", onclick: () => { $("done").hidden = true; $("main").hidden = false; load(); } }))));
   $("main").hidden = true;
-  $("done").hidden = false;
-  if (already) show("doneMsg", "info", t("liff.done.already"));
-  else if (res.confirmQueued) show("doneMsg", "success", t("liff.done.message"));
   scrollTo(0, 0);
+  panel.focus();
 }
 
 const position = () => new Promise((resolve, reject) =>
@@ -142,6 +134,7 @@ async function attempt() {
 try {
   if (await initLiff()) await load();
 } catch (e) {
+  $("today").hidden = !state;
   show("msg", "error", t("liff.couldNotStart"), e.message);
 }
 </script>

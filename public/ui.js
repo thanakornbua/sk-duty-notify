@@ -1,6 +1,6 @@
 // Builders for the member-facing components in ui.css (modelled on shadcn/ui; no framework). DOM only via el().
-import { el } from "/admin-common.js";
-import { lang, setLang, t } from "/i18n.js";
+import { el, face } from "/admin-common.js";
+import { hhmm, lang, setLang, t } from "/i18n.js";
 
 /** variant: default | outline | ghost. size "lg" = full width, 48px. With `href` it is a link. */
 export const btn = (label, { variant = "default", size, href, ...props } = {}) =>
@@ -50,3 +50,29 @@ export const topbar = (action = null) => el("header", { class: "topbar" },
 
 export const pageFoot = () => el("footer", { class: "page-foot small muted" }, el("span", {}, "SK Duty"), el("span", { "aria-hidden": "true" }, "·"),
   el("a", { href: "/credits" }, t("credits.link")));
+
+/** Fill #id, or hide it when there is nothing to show (an empty grid row would leave a gap). */
+export function put(id, ...nodes) {
+  const n = nodes.filter(Boolean), box = document.getElementById(id);
+  box.replaceChildren(...n);
+  box.hidden = !n.length;
+}
+/** Alert in #id; no kind clears it. */
+export const show = (id, kind, title, body, action) => put(id, kind && alert(kind, title, body, action));
+
+/** Time of day as shown to members: "14:20", in Thai "14:20 น." */
+export const clock = (ms) => `${hhmm(ms)}${lang() === "th" ? " น." : ""}`;
+
+/** One of today's duties: start time first, its state below, and the face once checked in or missed. */
+export const dutyCard = (d) => el("div", { class: `duty tone${d.mood ? ` tone--${d.mood}` : ""}` },
+  el("div", { class: "num" }, el("div", { class: "start" }, hhmm(d.startAt)), el("div", { class: "small" }, `– ${clock(d.endAt)}`)),
+  el("div", { class: "what" }, el("strong", {}, d.shiftName), el("div", { class: "small" }, d.location)),
+  face(d, 44) ?? el("span"),
+  el("div", { class: "state" }, d.status === "CHECKED_IN" ? t("liff.checkedIn", { time: hhmm(d.checkedInAt) })
+    : d.status === "MISSED" ? t("liff.missed") : t("liff.window", { from: hhmm(d.opensAt), to: hhmm(d.closesAt) })));
+
+/** The check-in just made: same panel as the top of the receipt email. `note` is an optional last line. */
+export const resultPanel = (d, note = "") => el("div", { class: `result tone--${d.mood ?? "happy"}`, role: "status", tabindex: "-1" },
+  face({ ...d, mood: d.mood ?? "happy" }, 88),
+  el("div", { style: "margin-top:.5rem" }, t("liff.done.title")), el("div", { class: "time num" }, clock(d.checkedInAt)),
+  note ? el("p", { class: "small" }, note) : null);

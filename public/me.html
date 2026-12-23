@@ -12,7 +12,7 @@
 <body>
 <div class="shell">
   <div id="top"></div>
-  <main id="main" style="display:contents">
+  <main id="main" class="stack">
     <div id="msg" hidden></div>
 
     <!-- Signed out -->
@@ -23,19 +23,19 @@
     </section>
 
     <!-- Signed in -->
-    <div id="portal" style="display:contents" hidden>
+    <div id="portal" class="stack" hidden>
       <div class="page-head"><h1 id="who"></h1><p class="small muted" id="whoMore"></p></div>
 
       <section class="card" aria-labelledby="todayTitle">
         <h2 id="todayTitle" data-i18n="me.today"></h2>
         <div id="result" hidden></div>
-        <div id="todayDuties" style="display:grid;gap:.5rem"><div class="skeleton"></div></div>
-        <div id="consent" class="tone" style="border-radius:8px;padding:1rem;display:grid;gap:.75rem" hidden>
-          <h3 style="font-size:1rem" data-i18n="liff.consent.title"></h3>
+        <div id="todayDuties" class="stack stack--tight"><div class="skeleton"></div></div>
+        <div id="consent" class="notice" hidden>
+          <h3 data-i18n="liff.consent.title"></h3>
           <p class="small" id="consentText"></p>
           <div id="acceptSlot"></div>
         </div>
-        <div id="action" style="display:grid;gap:.5rem" hidden>
+        <div id="action" class="stack stack--tight" hidden>
           <div id="checkinSlot"></div>
           <p class="small muted" id="hint"></p>
         </div>
@@ -47,7 +47,7 @@
       <section class="card">
         <div id="tabs"></div>
         <div id="upcoming"><div class="skeleton"></div></div>
-        <div id="history" style="display:grid;gap:1rem"></div>
+        <div id="history" class="stack"></div>
       </section>
     </div>
   </main>
@@ -58,16 +58,12 @@
 import { el, face } from "/admin-common.js";
 import { submitCheckin } from "/checkin.js";
 import { applyStatic, dateLong, has, hhmm, label, lang, t } from "/i18n.js";
-import { alert, btn, pageFoot, tabs, topbar } from "/ui.js";
+import { alert, btn, clock, dutyCard, pageFoot, put, resultPanel, show, tabs, topbar } from "/ui.js";
 
 applyStatic();
 document.title = t("me.title");
 const $ = (id) => document.getElementById(id);
 $("foot").append(pageFoot());
-/** Fill a slot, or hide it when there is nothing to show (an empty grid row would leave a gap). */
-const put = (id, ...nodes) => { const n = nodes.filter(Boolean); $(id).replaceChildren(...n); $(id).hidden = !n.length; };
-const show = (id, kind, title, body) => put(id, kind && alert(kind, title, body));
-const clock = (ms) => `${hhmm(ms)}${lang() === "th" ? " น." : ""}`;
 
 async function call(method, path, body) {
   const res = await fetch(path, { method, credentials: "same-origin", headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
@@ -85,14 +81,9 @@ const reason = (code) => (has(`lr.${code}.t`) ? [t(`lr.${code}.t`), t(`lr.${code
 let state = null, skew = 0, timer = null, busy = false, tick = () => {};
 const checkin = btn(t("liff.checkIn"), { size: "lg" });
 $("checkinSlot").append(checkin);
-$("acceptSlot").append(btn(t("liff.consent.accept"), { size: "lg", onclick: async () => { await call("POST", "/me/api/consent", {}); await loadToday(); } }));
-
-const dutyCard = (d) => el("div", { class: `duty tone${d.mood ? ` tone--${d.mood}` : ""}` },
-  el("div", { class: "num" }, el("div", { class: "start" }, hhmm(d.startAt)), el("div", { class: "small" }, `– ${clock(d.endAt)}`)),
-  el("div", { class: "what" }, el("strong", {}, d.shiftName), el("div", { class: "small" }, d.location)),
-  face(d, 44) ?? el("span"),
-  el("div", { class: "state" }, d.status === "CHECKED_IN" ? t("liff.checkedIn", { time: hhmm(d.checkedInAt) })
-    : d.status === "MISSED" ? t("liff.missed") : t("liff.window", { from: hhmm(d.opensAt), to: hhmm(d.closesAt) })));
+$("acceptSlot").append(btn(t("liff.consent.accept"), { size: "lg", onclick: async () => { 
+  try { show("checkMsg", null); await call("POST", "/me/api/consent", {}); await loadToday(); } catch { show("checkMsg", "error", t("liff.offline.title"), t("liff.offline.load")); }
+ } }));
 
 async function loadToday() {
   const { status, data } = await call("POST", "/me/api/checkin/start", {});
@@ -124,15 +115,6 @@ checkin.addEventListener("click", async () => {
   try { await attempt(); } finally { busy = checkin.disabled = false; tick(); }
 });
 
-/** The check-in just made: same panel as the top of the receipt email. */
-function showResult(d, receipt) {
-  put("result", el("div", { class: `result tone--${d.mood ?? "happy"}`, role: "status", tabindex: "-1" },
-    face({ ...d, mood: d.mood ?? "happy" }, 88),
-    el("div", { style: "margin-top:.5rem" }, t("liff.done.title")), el("div", { class: "time num" }, clock(d.checkedInAt)),
-    receipt ? el("p", { class: "small" }, t("liff.done.message")) : null));
-  $("result").firstChild.focus();
-}
-
 async function attempt() {
   show("checkMsg", "info", t("liff.locating"));
   let pos;
@@ -148,7 +130,7 @@ async function attempt() {
   const data = await submitCheckin((step, body) => call("POST", `/me/api/checkin/${step}`, body), state.current, coords);
   if (!data) { show("checkMsg", "error", t("liff.offline.title"), t("liff.offline.body")); return; }
   await Promise.all([loadToday(), loadRecords()]).catch(() => {}); // the result below matters more than a failed refresh
-  if (data.result === "ok" && data.duty) { show("checkMsg", null); showResult(data.duty, data.confirmQueued); }
+  if (data.result === "ok" && data.duty) { show("checkMsg", null); put("result", resultPanel(data.duty, data.confirmQueued ? t("liff.done.message") : "")); $("result").firstChild.focus(); }
   else if (data.result === "ok") show("checkMsg", "success", t("liff.done.title"));
   else if (data.result === "outside_geofence") show("checkMsg", "error", t("liff.far.title"), t("liff.far.body", { dist: Math.round(data.distanceM), radius: data.radiusM }));
   else if (data.result === "low_accuracy") show("checkMsg", "error", t("liff.imprecise.title"), t("liff.imprecise.body", { acc: Math.round(coords.accuracy), need: data.allowedAccuracyM }));

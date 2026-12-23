@@ -4,30 +4,30 @@
 <title>SK Duty</title>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<script src="/theme.js"></script>
 <link rel="icon" type="image/svg+xml" href="/brand/logo.svg">
 <link rel="icon" type="image/png" sizes="32x32" href="/brand/logo-32.png">
 <link rel="apple-touch-icon" href="/brand/logo-180.png">
-<link rel="stylesheet" href="/vendor/carbon-styles.min.css">
-<link rel="stylesheet" href="/app.css">
+<link rel="stylesheet" href="/ui.css">
 </head>
 <body>
-<div class="lang-corner" id="lang"></div>
-<main class="page page--bare page--narrow">
-  <img class="brand-hero" src="/brand/emblem-192.png" alt="" width="64" height="64">
-  <p class="helper" data-i18n="app.name"></p>
-  <h1 class="h1" data-i18n="linked.title"></h1>
-  <div id="msg"></div>
-</main>
+<div class="shell">
+  <div id="top"></div>
+  <main class="card">
+    <h1 data-i18n="linked.title"></h1>
+    <div id="msg" class="stack"></div>
+  </main>
+  <div id="foot"></div>
+</div>
 <script type="module">
 // Result of the member's Google sign-in (opened in the phone's normal browser, not in LINE).
 // The query only carries a result code and the member's display name; both are shown as text. The fragment carries the token.
-import { el, footer, langSwitch, notification } from "/admin-common.js";
+import { el } from "/admin-common.js";
 import { applyStatic, has, t } from "/i18n.js";
+import { alert, btn, pageFoot, topbar } from "/ui.js";
 
 applyStatic();
-document.getElementById("lang").append(langSwitch());
-document.body.append(Object.assign(footer(), { className: "app-footer app-footer--narrow helper" }));
+document.getElementById("top").append(topbar());
+document.getElementById("foot").append(pageFoot());
 document.title = t("linked.title");
 const q = new URLSearchParams(location.search);
 const r = q.get("r") ?? "";
@@ -36,13 +36,12 @@ const token = location.hash.slice(1);
 if (r === "finish" && token) {
   // Not linked yet: LINE has to bring the one-time token back (see src/linking.ts).
   const { liffId } = await fetch("/api/liff-config").then((x) => x.json()).catch(() => ({}));
-  msg.append(notification("info", t("linked.finish.t", { name: (q.get("name") ?? "").slice(0, 100) }), t("linked.finish.b")));
-  if (liffId) msg.append(el("a", { class: "cds--btn cds--btn--primary cds--btn--full", style: "margin-top:1rem",
-    href: `https://liff.line.me/${liffId}/link?finish=${encodeURIComponent(token)}` }, t("linked.finish.go")));
+  msg.append(el("h2", {}, t("linked.finish.t", { name: (q.get("name") ?? "").slice(0, 100) })), el("p", { class: "muted" }, t("linked.finish.b")));
+  if (liffId) msg.append(btn(t("linked.finish.go"), { size: "lg", href: `https://liff.line.me/${liffId}/link?finish=${encodeURIComponent(token)}` }));
 } else {
   const k = `ge.${r}`;
-  msg.append(notification("error", has(`${k}.t`) ? t(`${k}.t`) : t("liff.error"), has(`${k}.b`) ? t(`${k}.b`) : r),
-    el("p", { class: "body secondary" }, t("linked.retry")));
+  msg.append(alert("error", has(`${k}.t`) ? t(`${k}.t`) : t("liff.error"), has(`${k}.b`) ? t(`${k}.b`) : r),
+    el("p", { class: "muted" }, t("linked.retry")));
 }
 </script>
 </body>

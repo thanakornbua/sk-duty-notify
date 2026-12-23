@@ -4,12 +4,10 @@
 <title>SK Duty</title>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<script src="/theme.js"></script>
 <link rel="icon" type="image/svg+xml" href="/brand/logo.svg">
 <link rel="icon" type="image/png" sizes="32x32" href="/brand/logo-32.png">
 <link rel="apple-touch-icon" href="/brand/logo-180.png">
-<link rel="stylesheet" href="/vendor/carbon-styles.min.css">
-<link rel="stylesheet" href="/app.css">
+<link rel="stylesheet" href="/ui.css">
 <script src="https://static.line-scdn.net/liff/edge/versions/2.24.0/sdk.js"></script>
 </head>
 <body>
@@ -17,17 +15,17 @@
   The LIFF endpoint URL itself. liff.line.me/{liffId}/link first opens THIS page with ?liff.state=%2Flink;
   liff.init() then forwards to /liff/link. Without a liff.state it opens the check-in page.
 -->
-<main class="page page--bare page--narrow">
-  <img class="brand-hero" src="/brand/emblem-192.png" alt="" width="64" height="64">
-  <p class="helper" data-i18n="app.name"></p>
-  <div id="msg" class="body secondary" style="margin-top:1rem" data-i18n="liff.opening"></div>
-</main>
+<div class="shell">
+  <div id="top"></div>
+  <main id="msg" class="card muted" data-i18n="liff.opening"></main>
+  <div id="foot"></div>
+</div>
 <script type="module">
-import { notification } from "/admin-common.js";
-import { applyStatic, t } from "/i18n.js";
+import { t } from "/i18n.js";
+import { show } from "/ui.js";
+import { setupPage } from "./liff.js";
 
-applyStatic();
-const msg = document.getElementById("msg");
+setupPage();
 try {
   const { liffId } = await fetch("/api/liff-config").then((r) => r.json());
   if (!liffId) throw new Error("LIFF is not configured on the server");
@@ -35,7 +33,8 @@ try {
   await liff.init({ liffId }); // follows liff.state to the requested page
   if (!forwarding) location.replace("/liff/checkin");
 } catch (e) {
-  msg.replaceChildren(notification("error", t("liff.couldNotStart"), e.message));
+  document.getElementById("msg").className = "";
+  show("msg", "error", t("liff.couldNotStart"), e.message);
 }
 </script>
 </body>
