@@ -18,6 +18,7 @@
   <p class="body secondary" style="max-width:48rem" data-i18n="sheet.intro"></p>
   <div class="row row--fields" id="controls" style="margin-top:1.5rem"></div>
   <div id="msg" style="margin-top:1rem"></div>
+  <div id="quiet" style="margin-top:1rem"></div>
   <div id="grid" style="margin-top:1rem"></div>
   <div class="row" style="margin-top:1rem"><span class="grow"></span><span id="actions"></span></div>
   <div id="review" style="margin-top:1rem"></div>
@@ -37,8 +38,9 @@
 </main>
 <script type="module">
 import { normalizeRows } from "/roster.js";
-import { api, bangkokToday, button, dataTable, el, modal, notification, select, shell, tag, textInput } from "/admin-common.js";
+import { api, bangkokToday, button, dataTable, el, modal, notification, quietWarning, select, shell, tag, textInput } from "/admin-common.js";
 import { dayShort, errText, issueText, t } from "/i18n.js";
+import { quietShifts } from "/quiet.js";
 
 await shell("/sheet");
 document.title = t("sheet.title");
@@ -70,6 +72,8 @@ async function load() {
   if (!r.ok) { $("msg").replaceChildren(notification("error", errText(r.data))); $("grid").replaceChildren(); return; }
   data = r.data;
   SHIFTS = data.shifts.map((s) => s.code);
+  // Shifts offered here, and duties already in the range that keep their own times.
+  $("quiet").replaceChildren(quietFor([...data.shifts, ...data.duties.filter((d) => d.status === "PENDING").map((d) => ({ ...shiftOf(d.shift), code: d.shift, start: d.start, end: d.end }))]));
   ticks = new Map();
   for (const d of data.duties) if (SHIFTS.includes(d.shift)) ticks.set(keyOf(d.staffCode, d.date, d.shift), d);
   dirty = false;
@@ -83,6 +87,9 @@ async function load() {
   render();
 }
 
+const shiftOf = (code) => data?.shifts.find((s) => s.code === code);
+const quietFor = (shifts) => quietWarning(quietShifts(shifts, data?.quietHours), el("a", { class: "cds--link", href: "/settings" }, t("quiet.fixSettings"))) ?? "";
+
 function dates() {
   const out = [];
   for (let d = data.from; d <= data.to; d = addDays(d, 1)) out.push(d);
@@ -91,7 +98,7 @@ function dates() {
 
 /** "Morning gate · 06:45–08:00" for a configured shift. */
 function shiftTitle(code) {
-  const d = data.shifts.find((s) => s.code === code);
+  const d = shiftOf(code);
   return d ? `${d.name ? `${d.name} · ` : ""}${d.start}–${d.end}` : code;
 }
 
@@ -217,6 +224,8 @@ $("file").addEventListener("change", async () => {
   fileStaged = r.data;
   out.replaceChildren(
     notification("info", t("sheet.ready", { id: fileStaged.batchId }), t("sheet.review.body", { dates: fileStaged.dates.length, from: fileStaged.dates[0], to: fileStaged.dates.at(-1) })),
+    // A shift set in Settings uses its configured times; any other brings its own.
+    quietFor(parsed.rows.filter((x) => x.shift).map((x) => shiftOf(x.shift) ?? { code: x.shift, start: x.start, end: x.end })),
     summary(fileStaged),
     ...fileStaged.warnings.map((w) => notification("warning", t("sum.keptAsIs"), issueText(w))));
   $("publishSlot").replaceChildren(button(t("act.publish"), { onclick: publishFile }));

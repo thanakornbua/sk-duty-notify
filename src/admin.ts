@@ -190,7 +190,7 @@ export async function handleAdmin(
         db.prepare("SELECT duty_date FROM roster_dates WHERE duty_date BETWEEN ? AND ?").bind(from, to).all<{ duty_date: string }>(),
       ]);
       return json({
-        from, to, shifts: config.shiftList,
+        from, to, shifts: config.shiftList, quietHours: config.quietHours,
         members: members.results, locations: locations.results, knownDates: known.results.map((r) => r.duty_date),
         duties: duties.results.map((d) => ({
           id: d.id, staffCode: d.staff_code, date: d.duty_date, shift: d.shift, locationCode: d.location_code,

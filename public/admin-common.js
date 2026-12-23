@@ -110,6 +110,10 @@ export function notification(kind, title, subtitle = "") {
         subtitle ? el("div", { class: "cds--inline-notification__subtitle" }, subtitle) : null)));
 }
 
+/** Warning for the result of quietShifts() (quiet.js), or null when no shift is affected. `fix` = what to do about it. */
+export const quietWarning = (list, fix) => (list.length ? notification("warning", t("quiet.title"), [
+  ...list.map((q) => el("p", {}, t(q.until ? "quiet.late" : "quiet.never", q))), el("p", {}, fix)]) : null);
+
 /** "outside_geofence" -> "outside geofence" */
 export const human = (code) => String(code).replace(/_/g, " ");
 
