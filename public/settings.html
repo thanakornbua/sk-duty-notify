@@ -20,7 +20,7 @@
   <form id="form" novalidate></form>
 </main>
 <script type="module">
-import { api, button, el, notification, quietWarning, select, shell, textInput } from "/admin-common.js";
+import { api, button, el, modal, notification, quietWarning, select, shell, textInput } from "/admin-common.js";
 import { dateTime, errText, t } from "/i18n.js";
 import { quietShifts } from "/quiet.js";
 
@@ -34,6 +34,8 @@ if (data.updatedAt) $("last").textContent = t("set.lastChange", { time: dateTime
 const time = (id, label, value, helper) => textInput({ id, label, value, helper: helper ?? t("set.timeHelp"), inputmode: "numeric", maxlength: 5, placeholder: "HH:MM", autocomplete: "off" });
 const num = (id, label, value, helper, min, max) => textInput({ id, label, type: "number", value, helper, min, max });
 const f = {};
+let dirty = false; // edited but not saved
+addEventListener("beforeunload", (e) => { if (dirty) e.preventDefault(); });
 let shiftRows = []; // the shift editor's rows (built in build())
 const liveShifts = () => shiftRows.filter((r) => !r.removed);
 /** Shifts as typed right now that start in the quiet hours as typed right now. */
@@ -58,13 +60,13 @@ function build(s) {
     row.box = el("div", { class: "row row--fields shift-row" }, row.code, row.name, row.start, row.end,
       button(t("set.shiftRemove"), { kind: "ghost", size: "md", onclick: () => {
         if (shiftRows.filter((r) => !r.removed).length <= 1) return;
-        row.removed = true; row.box.remove(); addBtn.disabled = false; checkQuiet();
+        dirty = true; row.removed = true; row.box.remove(); addBtn.disabled = false; checkQuiet();
       } }));
     shiftRows.push(row);
     shiftBox.append(row.box);
     addBtn.disabled = shiftRows.filter((r) => !r.removed).length >= 8;
   };
-  const addBtn = button(t("set.shiftAdd"), { kind: "tertiary", size: "md", onclick: () => addRow() });
+  const addBtn = button(t("set.shiftAdd"), { kind: "tertiary", size: "md", onclick: () => { dirty = true; addRow(); } });
   list.forEach((sh) => addRow(sh));
   f.shiftsBox = el("div", { class: "stack" }, el("p", { class: "body secondary" }, t("set.shiftsIntro")), shiftBox, el("div", {}, addBtn), el("div", { id: "quietA" }));
   f.reminderTime = time("reminder", t("set.reminderTime"), s.reminderTime, t("set.reminderHelp"));
@@ -103,12 +105,20 @@ function build(s) {
     section(t("set.email"), el("p", { class: "body secondary" }, t("set.emailIntro")), emailStatus,
       el("div", { class: "row row--fields" }, f.emailMode, testBtn), testOut),
     el("div", { class: "row", style: "margin-top:1.5rem" }, el("span", { class: "grow" }),
-      button(t("set.defaults"), { kind: "ghost", onclick: () => build(data.defaults) }), button(t("act.save"), { type: "submit" })));
+      button(t("set.defaults"), { kind: "ghost", onclick: fillDefaults }), button(t("act.save"), { type: "submit" })));
   checkQuiet();
+}
+async function fillDefaults() {
+  if (!(await modal({ title: t("set.defaultsTitle"), body: el("p", { class: "body" }, t("set.defaultsBody")), primary: t("set.defaults") }))) return;
+  build(data.defaults);
+  dirty = true;
+  $("msg").replaceChildren(notification("warning", t("set.defaultsDone"), t("set.defaultsDoneBody")));
+  scrollTo({ top: 0, behavior: "smooth" });
 }
 const v = (k) => f[k].input.value;
 build(data.schedule);
 $("form").addEventListener("change", checkQuiet);
+$("form").addEventListener("input", () => { dirty = true; });
 
 $("form").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -123,6 +133,7 @@ $("form").addEventListener("submit", async (e) => {
   };
   const r = await api("POST", "/admin/api/settings", body);
   if (r.ok) {
+    dirty = false;
     $("msg").replaceChildren(notification("success", t("set.saved"), r.data.replanned ? t("set.savedBody", { n: r.data.replanned }) : ""), quietNow() ?? "");
   } else {
     const msg = t(`set.field.${r.data.error}`);

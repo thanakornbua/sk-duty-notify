@@ -15,6 +15,7 @@
 <main class="page">
   <h1 class="h1" data-i18n="dash.title"></h1>
   <div class="row row--fields" id="controls"></div>
+  <div id="notice" style="margin-top:1rem"></div>
   <div id="alerts" style="margin-top:1rem"></div>
   <div class="kpis" id="kpis" style="margin-top:1rem"></div>
   <h2 class="h2" data-i18n="dash.duties"></h2>
@@ -29,8 +30,8 @@
   <div class="row row--fields" id="export"></div>
 </main>
 <script type="module">
-import { api, bangkokToday, button, dataTable, el, face, hhmm, modal, notification, shell, tag, textInput } from "/admin-common.js";
-import { dateLong, errText, label, t } from "/i18n.js";
+import { api, bangkokToday, button, dataTable, el, face, hhmm, modal, notification, radioGroup, shell, tag, textInput } from "/admin-common.js";
+import { dateLong, errText, has, label, t } from "/i18n.js";
 
 await shell("/dashboard");
 document.title = t("dash.title");
@@ -57,6 +58,9 @@ function memberStatus(d) {
   return d.status === "MISSED" ? tag(t("status.missed"), "red") : tag(t("status.pending"), "gray");
 }
 
+/** "deadline_passed: timeout" -> plain words; the raw text stays in the tooltip for support. */
+const failText = (error) => { const k = `fail.${String(error).split(":")[0]}`; return t(has(k) ? k : "fail.other"); };
+
 function pushes(p) {
   // LINE pushes, the email receipt (CONFIRM), and email copies of the other messages when email notices are on.
   const rows = [...["REMINDER", "PROMPT", "MISSED", "CONFIRM"].map((k) => [k, p[k], k === "CONFIRM"]),
@@ -64,8 +68,8 @@ function pushes(p) {
   return el("div", {}, rows.map(([k, x, email]) => {
     if (!x) return null;
     return el("div", { title: x.error ?? "" }, el("span", { class: "helper" }, `${t("kind." + k)}${email ? ` · ${t("dash.email")}` : ""} `),
-      tag(label("push", x.status), PUSH_COLOR[x.status] ?? "gray"),
-      x.status === "FAILED" && x.error ? el("span", { class: "helper" }, x.error) : null);
+      tag(email && x.status === "API_ACCEPTED" ? t("push.emailed") : label("push", x.status), PUSH_COLOR[x.status] ?? "gray"),
+      x.status === "FAILED" && x.error ? el("span", { class: "helper" }, failText(x.error)) : null);
   }));
 }
 
@@ -99,31 +103,37 @@ async function load() {
     empty: t("dash.noDuties"),
   }));
   $("anomalies").replaceChildren(x.anomalies.length
-    ? dataTable({ columns: [t("col.kind"), t("col.detail"), t("col.memberIds")], rows: x.anomalies.map((a) => [tag(label("anomaly", a.kind), "purple"), a.detail, a.memberIds.join(", ")]) })
+    ? dataTable({ columns: [t("col.kind"), t("col.detail"), t("col.memberIds")], rows: x.anomalies.map((a) => [tag(label("anomaly", a.kind), "purple"), has(`anomalyHelp.${a.kind}`) ? t(`anomalyHelp.${a.kind}`, a.params) : a.detail, a.members.map((m) => `${m.label} (${m.staffCode})`).join(", ")]) })
     : el("p", { class: "body secondary" }, t("common.none")));
-  $("attempts").replaceChildren(button(t("dash.showAttempts"), { kind: "tertiary", size: "sm", onclick: attempts }));
+  // Runs every 30 s: attempts someone has opened stay open and are only refreshed.
+  if (attemptsOpen) attempts();
+  else $("attempts").replaceChildren(button(t("dash.showAttempts"), { kind: "tertiary", size: "sm", onclick: attempts }));
 }
+let attemptsOpen = false;
 
 async function override(d) {
   const note = el("textarea", { class: "cds--text-area", id: "note", rows: 3, placeholder: t("override.placeholder") });
-  const late = el("input", { type: "checkbox", class: "cds--checkbox", id: "late" });
+  // Nothing picked in advance: a duty already marked missed must not become "on time" by default.
+  const when = radioGroup({ id: "when", label: t("override.when"), options: [["onTime", t("override.onTime")], ["late", t("override.late")]] });
   const ok = await modal({
     label: `${d.staffCode} · ${d.shift}`, title: t("override.title"), primary: t("override.submit"),
     body: el("div", { class: "stack" },
+      el("p", { class: "body" }, el("strong", {}, t("override.duty", { name: d.label, start: hhmm(d.startAt), status: t(d.status === "MISSED" ? "status.missed" : "status.pending") }))),
       el("p", { class: "body" }, t("override.body")),
-      el("div", { class: "cds--form-item" }, el("label", { class: "cds--label", for: "note" }, t("override.reason")), el("div", { class: "cds--text-area__wrapper" }, note)),
-      el("div", { class: "cds--form-item cds--checkbox-wrapper" }, late, el("label", { class: "cds--checkbox-label", for: "late" }, el("span", { class: "cds--checkbox-label-text" }, t("override.late"))))),
-    validate: () => (note.value.trim().length < 3 ? t("override.needNote") : null),
+      when,
+      el("div", { class: "cds--form-item" }, el("label", { class: "cds--label", for: "note" }, t("override.reason")), el("div", { class: "cds--text-area__wrapper" }, note))),
+    validate: () => (!when.value() ? t("override.needWhen") : note.value.trim().length < 3 ? t("override.needNote") : null),
   });
   if (!ok) return;
-  const r = await api("POST", `/admin/api/duties/${d.id}/override`, { note: note.value.trim(), late: late.checked });
-  if (!r.ok) $("alerts").prepend(notification("error", t("override.failed"), errText(r.data)));
+  const r = await api("POST", `/admin/api/duties/${d.id}/override`, { note: note.value.trim(), late: when.value() === "late" });
+  $("notice").replaceChildren(r.ok ? "" : notification("error", t("override.failed"), errText(r.data)));
   load();
 }
 
 async function attempts() {
   const r = await api("GET", `/admin/api/checkins?date=${date.input.value}`);
   if (!r.ok) return;
+  attemptsOpen = true;
   $("attempts").replaceChildren(dataTable({
     description: t("dash.attemptsNote"),
     columns: [t("col.time"), t("col.staff"), t("col.result"), t("col.lat"), t("col.lng"), t("col.accuracy"), t("col.distance")],
@@ -135,7 +145,8 @@ async function attempts() {
 
 async function exportCsv() {
   const r = await api("GET", `/admin/api/export.csv?from=${from.input.value}&to=${to.input.value}`);
-  if (!r.ok) { $("alerts").prepend(notification("error", errText(r.data))); return; }
+  $("notice").replaceChildren();
+  if (!r.ok) { $("notice").replaceChildren(notification("error", errText(r.data))); return; }
   const a = el("a", { href: URL.createObjectURL(r.data), download: `checkins-${from.input.value}_${to.input.value}.csv` });
   a.click();
   URL.revokeObjectURL(a.href);

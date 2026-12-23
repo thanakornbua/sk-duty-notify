@@ -88,7 +88,9 @@ export async function handleAdmin(
       return json({ members: results });
     }
     case "POST /admin/api/members": {
-      // Upsert [{staffCode, label, email?, group?, active?}]. The email is the member's Google account (used to link LINE).
+      // [{staffCode, label, email?, group?, active?}]. The email is the member's Google account (used to link LINE).
+      // mode "create": a used staff code is an error, never an overwrite. "update": exactly these values, blank clears.
+      // No mode (file import): add new codes and update known ones, a blank keeps the stored value; `preview` only reports.
       const body = await readJson(req);
       const list = body?.members;
       if (!Array.isArray(list) || !list.length || list.length > 1000) return json({ error: "members_required" }, 400);
@@ -100,16 +102,32 @@ export async function handleAdmin(
       if (badMail >= 0) return json({ error: "invalid_member_email", index: badMail + 1, domains: domains.join(", ") }, 400);
       const dup = emails.findIndex((e, i) => e !== null && emails.indexOf(e) !== i);
       if (dup >= 0) return json({ error: "duplicate_member_email", index: dup + 1 }, 400);
+      const groups = list.map((m) => (typeof m.group === "string" && m.group.trim() ? m.group.trim().slice(0, 50) : null));
+      const { results: known } = await db.prepare("SELECT staff_code, label FROM members WHERE staff_code IN (SELECT value FROM json_each(?))")
+        .bind(JSON.stringify(list.map((m) => m.staffCode))).all<{ staff_code: string; label: string }>();
+      const knownBy = new Map(known.map((k) => [k.staff_code, k.label]));
+      const mode = body?.mode;
+      if (mode === "create" && known.length) return json({ error: "staff_code_taken", code: known[0].staff_code, name: known[0].label }, 409);
+      if (mode === "update" && list.some((m) => !knownBy.has(m.staffCode))) return json({ error: "member_not_found" }, 404);
+      if (body?.preview === true) {
+        return json({
+          added: list.filter((m) => !knownBy.has(m.staffCode)).length, updated: known.length,
+          renamed: list.filter((m) => knownBy.has(m.staffCode) && knownBy.get(m.staffCode) !== m.label)
+            .map((m) => ({ staffCode: m.staffCode, from: knownBy.get(m.staffCode), to: m.label })),
+        });
+      }
+      // A plain INSERT when creating: if another admin takes the code in between, it fails instead of overwriting.
+      const upsert = mode === "create" ? "" : `ON CONFLICT (staff_code) DO UPDATE SET label = excluded.label, ${mode === "update"
+        ? "grp = excluded.grp, email = excluded.email"
+        : "grp = COALESCE(excluded.grp, members.grp), email = COALESCE(excluded.email, members.email), active = excluded.active"}`;
       try {
         await db.batch([
-          ...list.map((m, i) => db.prepare(
-            `INSERT INTO members (staff_code, label, grp, email, active, created_at) VALUES (?, ?, ?, ?, ?, ?)
-             ON CONFLICT (staff_code) DO UPDATE SET label = excluded.label, grp = excluded.grp, active = excluded.active,
-               email = COALESCE(excluded.email, members.email)`,
-          ).bind(m.staffCode, m.label, typeof m.group === "string" ? m.group.slice(0, 50) : null, emails[i], m.active === false ? 0 : 1, now)),
-          audit(now, "members_upserted", { count: list.length }),
+          ...list.map((m, i) => db.prepare(`INSERT INTO members (staff_code, label, grp, email, active, created_at) VALUES (?, ?, ?, ?, ?, ?) ${upsert}`)
+            .bind(m.staffCode, m.label, groups[i], emails[i], m.active === false ? 0 : 1, now)),
+          audit(now, "members_upserted", { count: list.length, mode: mode ?? "import", ...(list.length === 1 ? { staffCode: list[0].staffCode } : {}) }),
         ]);
       } catch (e) {
+        if (String(e).includes("UNIQUE") && String(e).includes("staff_code")) return json({ error: "staff_code_taken", code: list[0].staffCode, name: "?" }, 409);
         if (String(e).includes("UNIQUE") && String(e).includes("email")) return json({ error: "email_used_by_other_member" }, 409);
         throw e;
       }
@@ -125,17 +143,20 @@ export async function handleAdmin(
 
     /* ----------------------------------------------------------- locations */
     case "GET /admin/api/locations": {
-      const [locs, pts] = await Promise.all([
+      const [locs, pts, upcoming] = await Promise.all([
         db.prepare("SELECT id, code, name, allowed_accuracy_m, active FROM locations ORDER BY code").all<{ id: number }>(),
         db.prepare("SELECT id, location_id, label, lat, lng, radius_m FROM geofence_points WHERE retired_at IS NULL ORDER BY id").all<{ location_id: number }>(),
+        db.prepare("SELECT location_id, COUNT(*) AS n FROM duties WHERE status = 'PENDING' AND end_at > ? GROUP BY location_id").bind(now).all<{ location_id: number; n: number }>(),
       ]);
       return json({
         defaults: { radiusM: config.defaultRadiusM, allowedAccuracyM: config.defaultAllowedAccuracyM },
-        locations: locs.results.map((l) => ({ ...l, points: pts.results.filter((p) => p.location_id === l.id) })),
+        locations: locs.results.map((l) => ({ ...l, points: pts.results.filter((p) => p.location_id === l.id),
+          upcoming: upcoming.results.find((u) => u.location_id === l.id)?.n ?? 0 })),
       });
     }
     case "POST /admin/api/locations": {
-      // Upsert one location by code; `points` replaces its geofence points (old ones are retired, not deleted).
+      // Save one location by code; `points` replaces its geofence points (old ones are retired, not deleted).
+      // `create: true` refuses a code that is already used, so "New location" can never move an existing place.
       const b = await readJson(req);
       const [rMin, rMax] = config.radiusRangeM, [aMin, aMax] = config.accuracyRangeM;
       const acc = b?.allowedAccuracyM ?? config.defaultAllowedAccuracyM;
@@ -152,17 +173,22 @@ export async function handleAdmin(
       }
       const loc = await db.prepare(
         `INSERT INTO locations (code, name, allowed_accuracy_m, active) VALUES (?, ?, ?, ?)
-         ON CONFLICT (code) DO UPDATE SET name = excluded.name, allowed_accuracy_m = excluded.allowed_accuracy_m, active = excluded.active
+         ON CONFLICT (code) DO ${b.create === true ? "NOTHING"
+          : "UPDATE SET name = excluded.name, allowed_accuracy_m = excluded.allowed_accuracy_m, active = excluded.active"}
          RETURNING id`,
       ).bind(b.code, b.name, Math.round(acc), b.active === false ? 0 : 1).first<{ id: number }>();
+      if (!loc) {
+        const used = await db.prepare("SELECT name FROM locations WHERE code = ?").bind(b.code).first<{ name: string }>();
+        return json({ error: "location_code_taken", code: b.code, name: used?.name ?? "?" }, 409);
+      }
       await db.batch([
-        db.prepare("UPDATE geofence_points SET retired_at = ? WHERE location_id = ? AND retired_at IS NULL").bind(now, loc!.id),
+        db.prepare("UPDATE geofence_points SET retired_at = ? WHERE location_id = ? AND retired_at IS NULL").bind(now, loc.id),
         ...points.map((p: { lat: number; lng: number; radiusM?: number; label?: string }) =>
           db.prepare("INSERT INTO geofence_points (location_id, label, lat, lng, radius_m) VALUES (?, ?, ?, ?, ?)")
-            .bind(loc!.id, typeof p.label === "string" ? p.label.slice(0, 50) : null, p.lat, p.lng, Math.round(p.radiusM ?? config.defaultRadiusM))),
+            .bind(loc.id, typeof p.label === "string" ? p.label.slice(0, 50) : null, p.lat, p.lng, Math.round(p.radiusM ?? config.defaultRadiusM))),
         audit(now, "location_saved", { code: b.code, points: points.length, allowedAccuracyM: acc }),
       ]);
-      return json({ ok: true, id: loc!.id });
+      return json({ ok: true, id: loc.id });
     }
 
     /* ------------------------------------------------- roster (file + sheet) */

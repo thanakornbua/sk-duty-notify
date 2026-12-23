@@ -80,6 +80,22 @@ describe("roster import", () => {
     expect(after.filter((r) => r.staff_code === "S001").length).toBe(3); // AM on D + AM/PM on 03-03
   });
 
+  it("the review lists who changes, and the dates that become no duty", async () => {
+    await publishRows(amPm([D], 2));
+    const staged = await stageImport(db, clock, { rows: [
+      { date: D, staffCode: "S001", locationCode: "GATE", shift: "AM" },
+      { date: D, staffCode: "S001", locationCode: "GATE", shift: "PM", start: "13:00", end: "17:00" },
+      { date: D, staffCode: "S003", locationCode: "GATE", shift: "AM" },
+      { date: "2026-03-03", staffCode: "", locationCode: "", shift: "" },
+    ] });
+    if (!staged.ok) throw new Error();
+    const { changes, noDuty } = staged.value;
+    expect(noDuty).toEqual(["2026-03-03"]);
+    expect(changes.map((c) => `${c.type} ${c.staffCode} ${c.shift}`).sort()).toEqual(["cancelled S002 AM", "cancelled S002 PM", "changed S001 PM", "new S003 AM"]);
+    expect(changes.find((c) => c.type === "changed")).toMatchObject({ start: "13:00", end: "17:00", location: "GATE", from: { location: "GATE" } });
+    expect(changes.find((c) => c.type === "changed")!.from!.start).not.toBe("13:00");
+  });
+
   it("checked-in duties are never removed by a new file, only warned about", async () => {
     await publishRows(amPm([D], 1));
     await db.prepare("UPDATE duties SET status = 'CHECKED_IN' WHERE shift = 'AM'").run();

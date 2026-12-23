@@ -39,7 +39,7 @@
 <script type="module">
 import { normalizeRows } from "/roster.js";
 import { api, bangkokToday, button, dataTable, el, modal, notification, quietWarning, select, shell, tag, textInput } from "/admin-common.js";
-import { dayShort, errText, issueText, t } from "/i18n.js";
+import { dateLong, dayShort, errText, issueText, t } from "/i18n.js";
 import { quietShifts } from "/quiet.js";
 
 await shell("/sheet");
@@ -77,14 +77,28 @@ async function load() {
   ticks = new Map();
   for (const d of data.duties) if (SHIFTS.includes(d.shift)) ticks.set(keyOf(d.staffCode, d.date, d.shift), d);
   dirty = false;
-  locPick?.remove();
+  const keepLoc = locPick?.input.value;
+  locPick?.remove(); locPick = null;
   if (!data.locations.length) { $("msg").replaceChildren(notification("warning", t("sheet.noLocations"))); }
   else {
-    locPick = select({ id: "loc", label: t("sheet.location"), value: data.locations[0].code, options: data.locations.map((l) => [l.code, `${l.code} · ${l.name}`]) });
+    locPick = select({ id: "loc", label: t("sheet.location"), options: locOptions(),
+      value: data.locations.length === 1 ? data.locations[0].code : data.locations.some((l) => l.code === keepLoc) ? keepLoc : "" });
     $("controls").insertBefore(locPick, $("controls").lastChild);
   }
   if (!data.members.length) { $("msg").append(notification("info", t("sheet.noMembers"))); }
   render();
+}
+
+const locOptions = () => [...(data.locations.length > 1 ? [["", t("sheet.chooseLocation")]] : []), ...data.locations.map((l) => [l.code, `${l.code} · ${l.name}`])];
+
+/** The location for a new tick: the one chosen at the top, or asked for here the first time. null = cancelled. */
+async function tickLocation() {
+  if (locPick.input.value) return locPick.input.value;
+  const ask = select({ id: "where", label: t("col.location"), options: locOptions(), value: "" });
+  const ok = await modal({ title: t("sheet.whereTitle"), primary: t("sheet.whereUse"), body: el("div", { class: "stack" }, el("p", { class: "body" }, t("sheet.whereBody")), ask),
+    validate: () => (ask.input.value ? null : t("sheet.chooseLocation")) });
+  if (!ok) return null;
+  return (locPick.input.value = ask.input.value);
 }
 
 const shiftOf = (code) => data?.shifts.find((s) => s.code === code);
@@ -96,10 +110,16 @@ function dates() {
   return out;
 }
 
-/** "Morning gate · 06:45–08:00" for a configured shift. */
-function shiftTitle(code) {
-  const d = shiftOf(code);
-  return d ? `${d.name ? `${d.name} · ` : ""}${d.start}–${d.end}` : code;
+/** "Morning gate · 06:45–08:00". `v` = the tick: a published duty shows its own times, not today's Settings. */
+function shiftTitle(code, v) {
+  const d = shiftOf(code), own = v && !v.new ? v : d;
+  return `${d.name ? `${d.name} · ` : ""}${own.start}–${own.end}`;
+}
+/** "AM · GATE", plus the times when the duty keeps other times than Settings has now. */
+function tickText(code, v) {
+  if (!v) return code;
+  const d = shiftOf(code), differs = !v.new && (v.start !== d.start || v.end !== d.end);
+  return `${code} · ${v.locationCode}${differs ? ` · ${v.start}–${v.end}` : ""}`;
 }
 
 function cell(m, date) {
@@ -109,16 +129,25 @@ function cell(m, date) {
     const existing = data.duties.find((d) => d.staffCode === m.staffCode && d.date === date && d.shift === shift);
     const locked = existing && existing.status !== "PENDING";
     const id = `c-${k.replace(/[^A-Za-z0-9]/g, "_")}`;
+    const text = el("span", { class: "cds--checkbox-label-text" }, tickText(shift, ticks.get(k)));
+    const lab = el("label", { class: "cds--checkbox-label", for: id, title: shiftTitle(shift, ticks.get(k)) }, text);
     const input = el("input", { type: "checkbox", class: "cds--checkbox", id, checked: ticks.has(k), disabled: locked,
       title: locked ? t("sheet.locked") : null,
-      onchange: (e) => {
+      onchange: async (e) => {
         // Ticking an existing duty again brings that duty back, with its own location and times.
-        if (e.target.checked) ticks.set(k, existing ?? { new: true }); else ticks.delete(k);
+        // A new tick keeps the location chosen when it was made; choosing another one later does not move it.
+        if (!e.target.checked) ticks.delete(k);
+        else if (existing) ticks.set(k, existing);
+        else {
+          const locationCode = await tickLocation();
+          if (!locationCode) { input.checked = false; return; }
+          ticks.set(k, { new: true, locationCode });
+        }
+        text.textContent = tickText(shift, ticks.get(k));
+        lab.title = shiftTitle(shift, ticks.get(k));
         dirty = true; staged = null; $("review").replaceChildren(); actions();
       } });
-    box.append(el("div", { class: "cds--checkbox-wrapper" }, input,
-      el("label", { class: "cds--checkbox-label", for: id, title: shiftTitle(shift) }, el("span", { class: "cds--checkbox-label-text" },
-        existing && existing.locationCode !== (locPick?.input.value) ? `${shift} · ${existing.locationCode}` : shift))));
+    box.append(el("div", { class: "cds--checkbox-wrapper" }, input, lab));
   }
   // Other shifts (from file imports) are kept unchanged.
   for (const d of data.duties.filter((d) => d.staffCode === m.staffCode && d.date === date && !SHIFTS.includes(d.shift))) {
@@ -152,15 +181,14 @@ function actions() {
 function rows() {
   const out = [];
   let line = 0;
-  const loc = locPick.input.value;
   for (const date of dates()) {
     const before = out.length;
     for (const m of data.members) {
       for (const shift of SHIFTS) {
         const v = ticks.get(keyOf(m.staffCode, date, shift));
         if (!v) continue;
-        // Existing duties keep their own location and times; new ticks use the chosen location and shift times.
-        out.push(v.new ? { line: ++line, date, staffCode: m.staffCode, locationCode: loc, shift }
+        // Existing duties keep their own times; new ticks use the shift times. Both carry their own location.
+        out.push(v.new ? { line: ++line, date, staffCode: m.staffCode, locationCode: v.locationCode, shift }
           : { line: ++line, date, staffCode: m.staffCode, locationCode: v.locationCode, shift, start: v.start, end: v.end });
       }
       for (const d of data.duties.filter((d) => d.staffCode === m.staffCode && d.date === date && !SHIFTS.includes(d.shift))) {
@@ -172,6 +200,26 @@ function rows() {
   return out;
 }
 
+const CHANGE_COLOR = { new: "green", changed: "blue", cancelled: "red" };
+const placeName = (code) => { const l = data?.locations.find((x) => x.code === code); return l ? `${code} · ${l.name}` : code; };
+/** Everything a staged import will do, line by line. Shared by the grid and the file import. */
+function changeList(s) {
+  return [
+    notification("info", t("sheet.review.title"), t("sheet.review.body", { n: s.changes.length, keep: s.keep, from: dateLong(s.dates[0]), to: dateLong(s.dates.at(-1)) })),
+    s.noDuty.length ? notification("warning", t("sheet.review.noDuty", { n: s.noDuty.length }), s.noDuty.map(dayShort).join(", ")) : "",
+    ...s.warnings.map((w) => notification("warning", t("sum.keptAsIs"), issueText(w))),
+    dataTable({
+      columns: [t("col.change"), t("col.date"), t("col.member"), t("col.shift"), t("col.location")], empty: t("sheet.review.none"),
+      rows: s.changes.map((c) => [tag(t(`change.${c.type}`), CHANGE_COLOR[c.type]), el("span", { class: "nowrap" }, dayShort(c.date)),
+        el("div", {}, el("div", {}, c.name), el("span", { class: "helper mono" }, c.staffCode)),
+        el("div", {}, el("div", { class: "nowrap" }, `${c.shift} ${c.start}–${c.end}`),
+          c.from ? el("span", { class: "helper" }, t("sheet.review.was", { ...c.from, location: placeName(c.from.location) })) : null),
+        placeName(c.location)]),
+    }),
+  ];
+}
+const publishLabel = (s) => (s.changes.length ? t("sheet.publishN", { n: s.changes.length }) : t("act.publish"));
+
 async function review() {
   const r = await api("POST", "/admin/api/imports", { rows: rows() });
   if (!r.ok) {
@@ -181,10 +229,9 @@ async function review() {
   }
   staged = r.data;
   $("review").replaceChildren(
-    notification("info", t("sheet.review.title"), t("sheet.review.body", { dates: staged.dates.length, from: staged.dates[0], to: staged.dates.at(-1) })),
-    dataTable({ columns: [t("sum.new"), t("sum.unchanged"), t("sum.cancelled")], rows: [[String(staged.insert), String(staged.keep), String(staged.cancel)]] }),
-    ...staged.warnings.map((w) => notification("warning", t("sum.keptAsIs"), issueText(w))),
-    el("div", { class: "row", style: "margin-top:1rem" }, el("span", { class: "grow" }), button(t("act.publish"), { onclick: publish })));
+    ...changeList(staged),
+    el("div", { class: "row", style: "margin-top:1rem" }, el("span", { class: "grow" }), button(publishLabel(staged), { onclick: publish })));
+  $("review").scrollIntoView({ block: "start" });
 }
 
 async function publish() {
@@ -194,13 +241,13 @@ async function publish() {
   dirty = false;
   await load();
   $("msg").replaceChildren(notification("success", t("sheet.published")));
+  $("msg").scrollIntoView({ block: "center" });
 }
 
 /* ------------------------------------------------- import from a file */
 // Same stage/publish path as the grid. Parsed in the browser (roster.js), revalidated on the server.
 let fileStaged = null;
 const out = $("importOut");
-const summary = (s) => dataTable({ columns: [t("sum.new"), t("sum.unchanged"), t("sum.cancelled")], rows: [[String(s.insert), String(s.keep), String(s.cancel)]] });
 $("file").addEventListener("change", async () => {
   const f = $("file").files[0];
   $("publishSlot").replaceChildren();
@@ -223,12 +270,10 @@ $("file").addEventListener("change", async () => {
   }
   fileStaged = r.data;
   out.replaceChildren(
-    notification("info", t("sheet.ready", { id: fileStaged.batchId }), t("sheet.review.body", { dates: fileStaged.dates.length, from: fileStaged.dates[0], to: fileStaged.dates.at(-1) })),
-    // A shift set in Settings uses its configured times; any other brings its own.
-    quietFor(parsed.rows.filter((x) => x.shift).map((x) => shiftOf(x.shift) ?? { code: x.shift, start: x.start, end: x.end })),
-    summary(fileStaged),
-    ...fileStaged.warnings.map((w) => notification("warning", t("sum.keptAsIs"), issueText(w))));
-  $("publishSlot").replaceChildren(button(t("act.publish"), { onclick: publishFile }));
+    // Times in the file win; an empty time falls back to the shift in Settings (same rule as src/importer.ts).
+    quietFor(parsed.rows.filter((x) => x.shift).map((x) => { const p = shiftOf(x.shift.toUpperCase()); return { ...p, code: x.shift, start: x.start || p?.start, end: x.end || p?.end }; })),
+    ...changeList(fileStaged));
+  $("publishSlot").replaceChildren(button(publishLabel(fileStaged), { onclick: publishFile }));
 });
 
 async function publishFile() {
@@ -238,7 +283,7 @@ async function publishFile() {
   out.replaceChildren(r.ok
     ? notification("success", t("sheet.published"))
     : notification("error", t("sheet.publishFailed"), (r.data.errors ?? []).map(issueText).join(" · ")));
-  if (r.ok) { out.append(summary(r.data)); if (!dirty) load(); }
+  if (r.ok && !dirty) load();
   fileStaged = null;
 }
 

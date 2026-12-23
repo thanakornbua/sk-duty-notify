@@ -93,6 +93,16 @@ export function textInput({ id, label, type = "text", helper, value, ...attrs })
   return wrap;
 }
 
+/** Required choice with nothing picked in advance. `.value()` = the picked option, or null. options: [[value, text]] */
+export function radioGroup({ id, label, options }) {
+  const wrap = el("fieldset", { class: "cds--fieldset" }, el("legend", { class: "cds--label" }, label),
+    el("div", { class: "cds--radio-button-group cds--radio-button-group--vertical" }, options.map(([v, text]) => el("div", { class: "cds--radio-button-wrapper" },
+      el("input", { type: "radio", class: "cds--radio-button", id: `${id}-${v}`, name: id, value: v }),
+      el("label", { class: "cds--radio-button__label", for: `${id}-${v}` }, el("span", { class: "cds--radio-button__appearance" }), el("span", { class: "cds--radio-button__label-text" }, text))))));
+  wrap.value = () => wrap.querySelector("input:checked")?.value ?? null;
+  return wrap;
+}
+
 export function select({ id, label, options, value }) {
   const s = el("select", { id, class: "cds--select-input" }, options.map(([v, t]) => el("option", { class: "cds--select-option", value: v, selected: v === value }, t)));
   const wrap = el("div", { class: "cds--form-item" }, el("div", { class: "cds--select" },
@@ -144,7 +154,7 @@ export function dataTable({ title, description, columns, rows, empty = t("common
         el("tbody", {}, body))));
 }
 
-/** Carbon modal. Resolves true on the primary button, false on cancel / Escape. */
+/** Carbon modal. Resolves true on the primary button, false on cancel / Escape. `validate` may be async; a returned text keeps it open. */
 export function modal({ title, label, body, primary = t("act.done"), secondary = t("act.cancel"), danger = false, validate }) {
   return new Promise((resolve) => {
     const err = el("div");
@@ -159,8 +169,11 @@ export function modal({ title, label, body, primary = t("act.done"), secondary =
         el("div", { class: "cds--modal-footer cds--btn-set" }, cancel, ok)));
     const close = (v) => { box.remove(); document.removeEventListener("keydown", esc); resolve(v); };
     const esc = (e) => { if (e.key === "Escape") close(false); };
-    ok.addEventListener("click", () => {
-      const problem = validate?.();
+    ok.addEventListener("click", async () => {
+      ok.disabled = true;
+      let problem;
+      try { problem = await validate?.(); } catch (e) { problem = String(e); } finally { ok.disabled = false; }
+      if (!box.isConnected) return; // cancelled meanwhile
       if (problem) { err.replaceChildren(notification("error", problem)); return; }
       close(true);
     });

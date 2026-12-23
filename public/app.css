@@ -86,3 +86,4 @@ td .helper { display: block; }
 /* Check-in faces */
 .face { display: block; flex: none; }
 .with-face { display: flex; align-items: center; gap: .5rem; }
+#review { scroll-margin-top: 5rem; }

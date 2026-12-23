@@ -39,6 +39,7 @@ async function create() {
     (r.data.error === "invalid_display_name" ? display : email).invalid(errText(r.data));
     return;
   }
+  msg.replaceChildren(notification("success", t("acc.created", { email: email.input.value.trim() })));
   email.input.value = display.input.value = "";
   load();
 }

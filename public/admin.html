@@ -57,9 +57,29 @@ async function saveMember() {
   code.invalid(CODE.test(staffCode) ? null : t("members.needCode"));
   name.invalid(label ? null : t("members.needName"));
   if (!CODE.test(staffCode) || !label) return;
-  const r = await api("POST", "/admin/api/members", { members: [{ staffCode, label, email: email.input.value.trim() || undefined, group: group.input.value.trim() || undefined }] });
+  const r = await api("POST", "/admin/api/members", { members: [{ staffCode, label, email: email.input.value.trim() || undefined, group: group.input.value.trim() || undefined }], mode: "create" });
+  if (r.data.error === "staff_code_taken") code.invalid(errText(r.data));
   memberMsg.replaceChildren(r.ok ? notification("success", t("members.saved"), `${staffCode} · ${label}`) : notification("error", t("members.notSaved"), errText(r.data)));
   if (r.ok) { code.input.value = name.input.value = email.input.value = group.input.value = ""; loadMembers(); }
+}
+
+/** Edit one person. The staff code is fixed; the fields show what is stored, so an emptied field really is removed. */
+async function editMember(m) {
+  const n = textInput({ id: "e-name", label: t("members.name"), value: m.label });
+  const e = textInput({ id: "e-email", label: t("members.email"), type: "email", value: m.email ?? "", autocapitalize: "none", spellcheck: "false" });
+  const g = textInput({ id: "e-group", label: t("members.group"), value: m.grp ?? "" });
+  const saved = await modal({
+    label: m.staff_code, title: t("members.editTitle"), primary: t("act.save"),
+    body: el("div", { class: "stack" }, el("p", { class: "body" }, t("members.editBody")), n, e, g),
+    validate: async () => {
+      if (!n.input.value.trim()) return t("members.needName");
+      const r = await api("POST", "/admin/api/members", { mode: "update", members: [{ staffCode: m.staff_code, label: n.input.value.trim(), email: e.input.value.trim(), group: g.input.value.trim() }] });
+      return r.ok ? null : errText(r.data);
+    },
+  });
+  if (!saved) return;
+  $("adminMsg").replaceChildren(notification("success", t("members.edited"), `${m.staff_code} · ${n.input.value.trim()}`));
+  loadMembers();
 }
 
 /* Bulk member import: header row with staff_code, name, email, group (any order, case-insensitive). */
@@ -77,9 +97,18 @@ $("memberFile").addEventListener("change", async () => {
     staffCode: String(r[col("staff_code")]).trim(), label: String(r[col("name")]).trim(),
     email: String(r[col("email")]).trim() || undefined, group: col("group") >= 0 ? String(r[col("group")]).trim() || undefined : undefined,
   }));
+  $("memberFile").value = "";
+  // Say what the file will do to people already in the list before saving anything.
+  const plan = await api("POST", "/admin/api/members", { members, preview: true });
+  if (!plan.ok) { out.append(notification("error", t("members.bulkFailed"), errText(plan.data))); return; }
+  const { added, updated, renamed } = plan.data;
+  if (updated && !(await modal({ title: t("members.bulkConfirm"), primary: t("members.bulkGo"), body: el("div", { class: "stack" },
+    el("p", { class: "body" }, t("members.bulkCounts", { added, updated })),
+    renamed.length ? el("p", { class: "body" }, el("strong", {}, t("members.bulkRenamed"))) : null,
+    renamed.length ? el("ul", { class: "body" }, renamed.slice(0, 20).map((x) => el("li", {}, `${x.staffCode}: ${x.from} → ${x.to}`)),
+      renamed.length > 20 ? el("li", {}, t("members.bulkMore", { n: renamed.length - 20 })) : null) : null) }))) return;
   const r = await api("POST", "/admin/api/members", { members });
   out.append(r.ok ? notification("success", t("members.bulkDone", { n: r.data.count })) : notification("error", t("members.bulkFailed"), errText(r.data)));
-  $("memberFile").value = "";
   if (r.ok) loadMembers();
 });
 
@@ -104,12 +133,13 @@ async function loadMembers() {
   const byEmail = new Map(accounts.data.admins.map((a) => [a.email, a]));
   $("members").replaceChildren(dataTable({
     title: t("members.members"), description: t("members.count", { n: data.members.length }),
-    columns: [t("col.staffCode"), t("col.name"), t("col.email"), t("col.group"), t("col.line"), t("col.consent"), t("col.admin")],
+    columns: [t("col.staffCode"), t("col.name"), t("col.email"), t("col.group"), t("col.line"), t("col.consent"), t("col.admin"), ""],
     rows: data.members.map((m) => [
       el("span", { class: "mono" }, m.staff_code), m.label, m.email ? el("span", { class: "mono" }, m.email) : el("span", { class: "helper" }, "—"), m.grp ?? "",
       m.linked ? tag(t("members.linked"), "green") : tag(t("members.notLinked"), "warm-gray"),
       m.consent_at ? tag(t("members.consentGiven"), "green") : tag(t("members.consentNot"), "gray"),
       adminCell(m, m.email && byEmail.get(m.email)),
+      button(t("members.edit"), { kind: "ghost", size: "sm", onclick: () => editMember(m) }),
     ]),
     empty: t("members.none"),
   }));

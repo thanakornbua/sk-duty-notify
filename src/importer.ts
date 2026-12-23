@@ -1,6 +1,6 @@
 import type { Clock } from "./clock";
 import { config } from "./config";
-import { bangkokInstant } from "./time";
+import { bangkokInstant, bangkokTimeOf } from "./time";
 import { sha256Hex } from "./util";
 
 /**
@@ -18,7 +18,13 @@ export interface RosterRow {
   line?: number;
 }
 
-interface Resolved { memberId: number; locationId: number; date: string; shift: string; startAt: number; endAt: number; label: string }
+interface Resolved { memberId: number; locationId: number; date: string; shift: string; startAt: number; endAt: number; label: string; staffCode: string; name: string; locationCode: string }
+
+/** One line of the review an admin sees before publishing. `from` = what a changed duty was before. */
+export interface Change {
+  type: "new" | "changed" | "cancelled"; date: string; staffCode: string; name: string; shift: string;
+  start: string; end: string; location: string; from?: { start: string; end: string; location: string };
+}
 
 /** A validation problem or warning. `code` is translated by the UI; the other fields fill its message. */
 export type Issue = { code: string; row?: number; date?: string; value?: string; [k: string]: string | number | undefined };
@@ -47,7 +53,7 @@ async function resolveRows(db: D1Database, input: unknown): Promise<Result<{ row
   if (raw.length > MAX_ROWS) return { ok: false, errors: [{ code: "too_many_rows", max: MAX_ROWS }] };
 
   const [members, locations] = await Promise.all([
-    db.prepare("SELECT id, staff_code, active FROM members").all<{ id: number; staff_code: string; active: number }>(),
+    db.prepare("SELECT id, staff_code, label, active FROM members").all<{ id: number; staff_code: string; label: string; active: number }>(),
     db.prepare(`SELECT l.id, l.code, l.active, (SELECT COUNT(*) FROM geofence_points p WHERE p.location_id = l.id AND p.retired_at IS NULL) AS points
                 FROM locations l`).all<{ id: number; code: string; active: number; points: number }>(),
   ]);
@@ -98,6 +104,7 @@ async function resolveRows(db: D1Database, input: unknown): Promise<Result<{ row
     if (member && loc) {
       resolved.push({
         memberId: member.id, locationId: loc.id, date: row.date, shift: row.shift, label: `${row.staffCode} ${row.shift}`,
+        staffCode: member.staff_code, name: member.label, locationCode: loc.code,
         startAt: bangkokInstant(row.date, start), endAt: bangkokInstant(row.date, end),
       });
     }
@@ -120,7 +127,7 @@ async function resolveRows(db: D1Database, input: unknown): Promise<Result<{ row
   return { ok: true, value: { rows, resolved, dates: [...dates].sort() } };
 }
 
-interface Existing { id: number; member_id: number; location_id: number; duty_date: string; shift: string; start_at: number; end_at: number; status: string }
+interface Existing { id: number; member_id: number; location_id: number; duty_date: string; shift: string; start_at: number; end_at: number; status: string; staff_code: string; name: string; location_code: string }
 
 export interface ImportPlan {
   dates: string[];
@@ -128,6 +135,9 @@ export interface ImportPlan {
   cancel: number[];
   keep: number;
   warnings: Issue[];
+  changes: Change[];
+  /** Dates that will be recorded as "no duty". */
+  noDuty: string[];
 }
 
 /**
@@ -136,11 +146,15 @@ export interface ImportPlan {
  */
 async function planImport(db: D1Database, resolved: Resolved[], dates: string[]): Promise<ImportPlan> {
   const existing = (await db.prepare(
-    `SELECT id, member_id, location_id, duty_date, shift, start_at, end_at, status FROM duties
-     WHERE status != 'CANCELLED' AND duty_date IN (SELECT value FROM json_each(?))`,
+    `SELECT d.id, d.member_id, d.location_id, d.duty_date, d.shift, d.start_at, d.end_at, d.status, m.staff_code, m.label AS name, l.code AS location_code
+     FROM duties d JOIN members m ON m.id = d.member_id JOIN locations l ON l.id = d.location_id
+     WHERE d.status != 'CANCELLED' AND d.duty_date IN (SELECT value FROM json_each(?))`,
   ).bind(JSON.stringify(dates)).all<Existing>()).results;
   const byKey = new Map(existing.map((e) => [`${e.member_id}|${e.duty_date}|${e.shift}`, e]));
-  const plan: ImportPlan = { dates, insert: [], cancel: [], keep: 0, warnings: [] };
+  const busy = new Set(resolved.map((r) => r.date));
+  const plan: ImportPlan = { dates, insert: [], cancel: [], keep: 0, warnings: [], changes: [], noDuty: dates.filter((d) => !busy.has(d)) };
+  const was = (e: Existing) => ({ start: bangkokTimeOf(e.start_at), end: bangkokTimeOf(e.end_at), location: e.location_code });
+  const now = (r: Resolved) => ({ date: r.date, staffCode: r.staffCode, name: r.name, shift: r.shift, start: bangkokTimeOf(r.startAt), end: bangkokTimeOf(r.endAt), location: r.locationCode });
   const wanted = new Set<string>();
 
   for (const r of resolved) {
@@ -148,18 +162,22 @@ async function planImport(db: D1Database, resolved: Resolved[], dates: string[])
     wanted.add(key);
     const e = byKey.get(key);
     const same = e && e.location_id === r.locationId && e.start_at === r.startAt && e.end_at === r.endAt;
-    if (!e) plan.insert.push(r);
+    if (!e) { plan.insert.push(r); plan.changes.push({ type: "new", ...now(r) }); }
     else if (e.status !== "PENDING") {
       plan.keep++;
       if (!same) plan.warnings.push({ code: "resolved_change_ignored", date: r.date, value: r.label, status: e.status });
     } else if (same) plan.keep++;
-    else { plan.cancel.push(e.id); plan.insert.push(r); }
+    else { plan.cancel.push(e.id); plan.insert.push(r); plan.changes.push({ type: "changed", ...now(r), from: was(e) }); }
   }
   for (const [key, e] of byKey) {
     if (wanted.has(key)) continue;
-    if (e.status === "PENDING") plan.cancel.push(e.id);
-    else plan.warnings.push({ code: "resolved_kept", date: e.duty_date, value: `#${e.id} ${e.shift}`, status: e.status });
+    if (e.status === "PENDING") {
+      plan.cancel.push(e.id);
+      plan.changes.push({ type: "cancelled", date: e.duty_date, staffCode: e.staff_code, name: e.name, shift: e.shift, ...was(e) });
+    }
+    else plan.warnings.push({ code: "resolved_kept", date: e.duty_date, value: `${e.staff_code} ${e.shift}`, status: e.status });
   }
+  plan.changes.sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start) || a.staffCode.localeCompare(b.staffCode));
   return plan;
 }
 
@@ -176,7 +194,7 @@ export async function stageImport(db: D1Database, clock: Clock, body: unknown) {
   ).bind(hash, rowsJson, JSON.stringify(dates), clock.now()).first<{ id: number }>();
   // Preview only: publish recomputes against whatever is live at that moment.
   const plan = await planImport(db, resolved, dates);
-  return { ok: true as const, value: { batchId: batch!.id, contentHash: hash, ...summary(plan) } };
+  return { ok: true as const, value: { batchId: batch!.id, contentHash: hash, ...summary(plan), changes: plan.changes, noDuty: plan.noDuty } };
 }
 
 export async function publishImport(db: D1Database, clock: Clock, batchId: number, actor = "admin"): Promise<Result<ReturnType<typeof summary>>> {

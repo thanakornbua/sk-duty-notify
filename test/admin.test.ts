@@ -109,6 +109,65 @@ describe("admin API", () => {
     await up([{ staffCode: "S100", label: "Renamed" }]);
     expect((await db.prepare("SELECT email FROM members WHERE staff_code = 'S100'").first())!.email).toBe("p100@school.test");
   });
+
+  it("members: adding never overwrites, editing clears blanks, a file keeps blanks and can be previewed", async () => {
+    const save = async (members: unknown[], extra = {}) => {
+      const r = await admin(line, clock, "POST", "/admin/api/members", { members, ...extra });
+      return { status: r.status, body: (await r.json()) as any };
+    };
+    const row = (code: string) => db.prepare("SELECT label, grp, email, line_user_id FROM members WHERE staff_code = ?").bind(code).first();
+    const old = await row("S001");
+    expect(await save([{ staffCode: "S001", label: "Someone else" }], { mode: "create" }))
+      .toEqual({ status: 409, body: { error: "staff_code_taken", code: "S001", name: old!.label } });
+    expect(await row("S001")).toEqual(old);
+    expect((await save([{ staffCode: "S200", label: "New", email: "n@school.test", group: "Math" }], { mode: "create" })).status).toBe(200);
+
+    // File import: blanks keep what is stored; a preview changes nothing.
+    const preview = await save([{ staffCode: "S200", label: "Newer" }, { staffCode: "S201", label: "Other" }], { preview: true });
+    expect(preview.body).toEqual({ added: 1, updated: 1, renamed: [{ staffCode: "S200", from: "New", to: "Newer" }] });
+    expect((await row("S200"))!.label).toBe("New");
+    await save([{ staffCode: "S200", label: "Newer" }]);
+    expect(await row("S200")).toMatchObject({ label: "Newer", grp: "Math", email: "n@school.test" });
+
+    expect((await save([{ staffCode: "S200", label: "Newer" }], { mode: "update" })).status).toBe(200);
+    expect(await row("S200")).toMatchObject({ grp: null, email: null });
+    expect((await save([{ staffCode: "S999", label: "x" }], { mode: "update" })).status).toBe(404);
+  });
+
+  it("a new location never replaces one that uses the same code", async () => {
+    const body = { code: "GATE", name: "Other place", points: [{ lat: 13.8, lng: 100.6 }], create: true };
+    const res = await admin(line, clock, "POST", "/admin/api/locations", body);
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as any).error).toBe("location_code_taken");
+    const list = (await (await admin(line, clock, "GET", "/admin/api/locations")).json()) as any;
+    const gate = list.locations.find((l: any) => l.code === "GATE");
+    expect(gate.name).not.toBe("Other place");
+    expect(gate.points[0].lat).toBe(SITE.lat);
+    expect(gate.upcoming).toBe(20);
+    expect((await admin(line, clock, "POST", "/admin/api/locations", { ...body, code: "NEW" })).status).toBe(200);
+  });
+
+  it("the failed alert names people with real failures, not members who never linked LINE", async () => {
+    const fail = (member: number, key: string, error: string) => db.prepare(
+      `INSERT INTO outbox (kind, channel, dedupe_key, member_id, duty_date, duty_id, status, due_at, deadline_at, next_attempt_at, last_error, created_at, updated_at)
+       VALUES ('REMINDER', 'line', ?, ?, ?, NULL, 'FAILED', 0, 0, 0, ?, 0, 0)`).bind(key, member, D, error).run();
+    await fail(9, "x9", "deadline_passed");
+    expect((await today()).alerts.map((a: any) => a.code)).not.toContain("push_failed");
+    await fail(1, "x1", "http_400: bad");
+    const alert = (await today()).alerts.find((a: any) => a.code === "push_failed");
+    expect(alert.params.count).toBe(1);
+    expect(alert.params.names).toContain("(S001)");
+  });
+
+  it("anomalies name the members; the CSV has the duty and accepted check-in ids", async () => {
+    await checkIn(1); await checkIn(2);
+    expect((await today()).anomalies[0]).toMatchObject({ kind: "identical_coords", params: { n: 2 }, members: [{ staffCode: "S001" }, { staffCode: "S002" }] });
+    const csv = await (await admin(line, clock, "GET", `/admin/api/export.csv?from=${D}&to=${D}`)).text();
+    const [head, first] = csv.split("\r\n").map((l) => l.split(","));
+    expect(head.slice(-2)).toEqual(["duty_id", "checkin_id"]);
+    const checkin = await db.prepare("SELECT id FROM checkins WHERE duty_id = ? AND result = 'ok'").bind(Number(first.at(-2))).first<{ id: number }>();
+    expect(first.at(-1)).toBe(String(checkin!.id));
+  });
 });
 
 describe("anomaly flags", () => {
