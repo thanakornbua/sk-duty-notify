@@ -1,8 +1,11 @@
+import { systemClock } from "./clock";
 import type { Env } from "./index";
+import { SesEmailClient } from "./ses";
 
 /**
- * The only seam to email. Business code never sees SMTP. The self-hosted server provides an SMTP client
- * (server/smtp.ts); on Workers there is none unless one is bound as env.EMAIL, so email rows are not sent.
+ * The only seam to email. Business code never sees SMTP or SES. The self-hosted server provides an SMTP client
+ * (server/smtp.ts); without one, Amazon SES (src/ses.ts) is used when the SES_* settings are there. With neither, email rows
+ * are not sent.
  */
 export interface EmailMessage {
   to: string;
@@ -39,7 +42,11 @@ export class FakeEmailClient implements EmailClient {
 // Dev-only in-memory client, kept for the isolate's lifetime.
 export const fakeEmail = new FakeEmailClient();
 
-/** env.EMAIL (bound by the self-hosted server), the fake (EMAIL_CLIENT=fake, dev only), or none. */
+/** env.EMAIL (bound by the self-hosted server), the fake (EMAIL_CLIENT=fake, dev only), Amazon SES if all four settings are there, or none. */
 export function emailClientFor(env: Env): EmailClient | undefined {
-  return env.EMAIL ?? (env.EMAIL_CLIENT === "fake" ? fakeEmail : undefined);
+  if (env.EMAIL) return env.EMAIL;
+  if (env.EMAIL_CLIENT === "fake") return fakeEmail;
+  const { SES_REGION: region, SES_ACCESS_KEY_ID: accessKeyId, SES_SECRET_ACCESS_KEY: secretAccessKey, SES_FROM: from } = env;
+  // The real clock, not the request's: AWS refuses signatures more than a few minutes off.
+  return region && accessKeyId && secretAccessKey && from ? new SesEmailClient({ region, accessKeyId, secretAccessKey, from }, systemClock) : undefined;
 }

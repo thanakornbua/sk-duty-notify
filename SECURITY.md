@@ -19,7 +19,8 @@ Include steps to reproduce and the affected version or commit. We aim to reply w
   `__Host-` HttpOnly Secure SameSite=Lax cookie (30 days, 14 days idle). The sign-in state is bound to the browser
   with its own cookie; every POST must carry a same-origin `Origin`. A member sees only their own records, never raw
   coordinates. Browser check-in runs the same checks as LIFF (assignment, window, single-use nonce, accuracy, geofence).
-- Email goes out over SMTP with TLS (implicit or required STARTTLS; `SMTP_REQUIRE_TLS=0` only for a trusted local relay).
+- On Workers, email goes to Amazon SES over HTTPS with a send-only key (`SES_*` secrets, `src/ses.ts`).
+- Self-hosted email goes out over SMTP with TLS (implicit or required STARTTLS; `SMTP_REQUIRE_TLS=0` only for a trusted local relay).
 - LINE webhooks are verified (HMAC-SHA256 of the raw body) before parsing.
 - Location data is read only at check-in, visible only to admins, and the raw coordinates are deleted after
   90 days (`config.locationRetentionDays`).

@@ -120,7 +120,7 @@ export function buildTestEmail(publicUrl: string): { subject: string; text: stri
   const url = portalUrl(publicUrl);
   const doc: EmailDoc = {
     lang, subject: E.testSubject, title: E.testTitle, preheader: E.testBody, intro: E.testBody,
-    badge: { text: "SMTP OK", tone: "blue" }, emblemUrl: `${publicUrl.replace(/\/+$/, "")}/brand/emblem-96.png`,
+    badge: { text: "Email OK", tone: "blue" }, emblemUrl: `${publicUrl.replace(/\/+$/, "")}/brand/emblem-96.png`,
     footer: { note: E.autoNote, linkLabel: E.ctaDuties, url },
   };
   return { subject: doc.subject, text: renderText(doc), html: renderHtml(doc) };

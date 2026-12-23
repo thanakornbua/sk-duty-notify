@@ -34,6 +34,11 @@ export interface Env {
   PUBLIC_URL?: string;
   /** Outgoing email. The self-hosted server binds an SMTP client when SMTP_HOST is set; Workers has none by default. */
   EMAIL?: EmailClient;
+  /** Amazon SES over HTTPS (all four, or no email): e.g. "ap-southeast-1", a send-only key, and "SK Duty <duty@example.ac.th>". */
+  SES_REGION?: string;
+  SES_ACCESS_KEY_ID?: string;
+  SES_SECRET_ACCESS_KEY?: string;
+  SES_FROM?: string;
   /** "fake" = dev only: in-memory email. */
   EMAIL_CLIENT?: string;
   /** Dev/perf only: x-test-now header and /dev/* routes. Never set in production. */
