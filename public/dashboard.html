@@ -47,11 +47,11 @@ $("export").append(from, to, button(t("dash.download"), { kind: "tertiary", size
 const PUSH_COLOR = { QUEUED: "gray", LEASED: "blue", RETRY_WAIT: "warm-gray", API_ACCEPTED: "green", FAILED: "red", SUPPRESSED: "cool-gray", CANCELLED: "cool-gray" };
 const resultText = (a) => label("result", a.result) + (a.reason ? ` · ${label("reason", a.reason)}` : "");
 
-const member = (d) => el("div", { class: "with-face" }, face(d.mood), memberStatus(d));
+const member = (d) => el("div", { class: "with-face" }, face(d), memberStatus(d));
 
 function memberStatus(d) {
   if (d.status === "CHECKED_IN") {
-    return el("div", {}, tag(t(d.late ? "status.late" : "status.onTime", { time: hhmm(d.checkedInAt) }), d.late ? "magenta" : "green"),
+    return el("div", {}, tag(t("liff.checkedIn", { time: hhmm(d.checkedInAt) }), d.late ? "magenta" : "green"),
       d.source === "override" ? el("span", { class: "helper" }, t("status.override", { note: d.overrideNote })) : null);
   }
   return d.status === "MISSED" ? tag(t("status.missed"), "red") : tag(t("status.pending"), "gray");

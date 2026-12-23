@@ -66,8 +66,8 @@ function render() {
   $("duties").replaceChildren(...(state.duties.length ? state.duties.map((d) => el("div", { class: "cds--tile" },
     el("div", { class: "h3" }, `${d.shift} · ${hhmm(d.startAt)}–${hhmm(d.endAt)}`),
     el("p", { class: "body secondary" }, d.location),
-    el("div", { class: "with-face", style: "margin-top:.5rem" }, face(d.mood, 40), d.status === "CHECKED_IN"
-      ? tag(t("liff.checkedIn", { time: hhmm(d.checkedInAt) }) + (d.late ? ` · ${t("liff.late")}` : ""), d.late ? "magenta" : "green")
+    el("div", { class: "with-face", style: "margin-top:.5rem" }, face(d, 40), d.status === "CHECKED_IN"
+      ? tag(t("liff.checkedIn", { time: hhmm(d.checkedInAt) }), d.late ? "magenta" : "green")
       : d.status === "MISSED" ? tag(t("liff.missed"), "red")
       : tag(t("liff.window", { from: hhmm(d.opensAt), to: hhmm(d.closesAt) }), "gray"))))
     : [el("p", { class: "body secondary" }, t("liff.noDuty"))]));
@@ -91,9 +91,8 @@ function done(res) {
   const fact = (k, v) => [el("dt", { class: "body" }, t(k)), el("dd", { class: "body" }, v)];
   const already = res.reason === "already_checked_in";
   $("done").replaceChildren(
-    face(d.mood ?? "happy", 128),
+    face({ ...d, mood: d.mood ?? "happy" }, 128),
     el("h1", { class: "h1" }, t("liff.done.title")),
-    tag(t(!d.late ? "liff.done.onTime" : d.mood === "angry" ? "liff.done.veryLate" : "liff.done.late"), d.late ? "magenta" : "green"),
     el("dl", { class: "facts" },
       ...fact("liff.done.duty", `${d.shift} · ${hhmm(d.startAt)}–${hhmm(d.endAt)}`),
       ...fact("liff.done.location", d.location),

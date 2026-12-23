@@ -90,7 +90,7 @@ export function buildEmail(
       const timing = d.late !== 1 ? E.onTime : mood === "angry" ? E.veryLate : E.late;
       doc = {
         ...base, subject: E.receiptSubject(shift, date), title: E.receiptTitle,
-        preheader: `${shift} · ${at(d.checked_in_at ?? d.start_at)} · ${timing}`,
+        preheader: `${shift} · ${at(d.checked_in_at ?? d.start_at)}`,
         badge: { text: cap(timing), tone: ({ happy: "green", meh: "yellow", angry: "magenta" } as const)[mood] },
         hero: { label: L.checkedIn, value: at(d.checked_in_at ?? d.start_at), imageUrl: `${publicUrl.replace(/\/+$/, "")}/faces/${mood}.png` },
         rows: [

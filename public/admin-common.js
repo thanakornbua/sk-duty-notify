@@ -116,8 +116,13 @@ export const human = (code) => String(code).replace(/_/g, " ");
 /** color: green | red | magenta | purple | blue | cyan | teal | gray | cool-gray | warm-gray | high-contrast | outline */
 export const tag = (text, color = "gray") => el("span", { class: `cds--tag cds--tag--${color} cds--tag--sm` }, el("span", { class: "cds--tag__label" }, text));
 
-/** Illustrated face for a check-in's timing (server's `mood`: happy | meh | angry), or null. Decorative by default: text beside it says the same. */
-export const face = (mood, size = 28, alt = "") => (mood ? el("img", { src: `/faces/${mood}.svg`, width: size, height: size, alt, class: "face" }) : null);
+const TIMING = { happy: "liff.done.onTime", meh: "liff.done.late", angry: "liff.done.veryLate" };
+/**
+ * Illustrated face for a duty's check-in timing (server's `mood`: happy | meh | angry), or null. The face replaces the words
+ * "on time / late / very late" on screen; they are only its alt text, for screen readers ("missed" is always written out).
+ */
+export const face = (d, size = 28) => (d.mood
+  ? el("img", { src: `/faces/${d.mood}.svg`, width: size, height: size, alt: d.status === "MISSED" ? "" : t(TIMING[d.mood]), class: "face" }) : null);
 
 /** Carbon data table. rows: arrays of cell content. */
 export function dataTable({ title, description, columns, rows, empty = t("common.none"), toolbar }) {

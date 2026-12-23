@@ -80,8 +80,6 @@ if (err) {
   history.replaceState(null, "", "/me");
 }
 
-const timing = (d) => t(!d.late ? "liff.done.onTime" : d.mood === "angry" ? "liff.done.veryLate" : "liff.done.late");
-
 /* ------------------------------------------------------- today + check-in */
 const reason = (code) => (has(`lr.${code}.t`) ? [t(`lr.${code}.t`), t(`lr.${code}.b`)] : [t("liff.error"), String(code ?? "")]);
 let state = null, skew = 0, timer = null, busy = false, tick = () => {};
@@ -114,10 +112,10 @@ async function loadToday() {
   timer = setInterval(tick, 5000);
 }
 
-const withFace = (d, node, size) => el("div", { class: "with-face" }, face(d.mood, size), node);
+const withFace = (d, node, size) => el("div", { class: "with-face" }, face(d, size), node);
 
 function statusTag(status, late, at, d) {
-  if (status === "CHECKED_IN") return tag(t("liff.checkedIn", { time: hhmm(at) }) + (late ? ` · ${t("liff.late")}` : ""), late ? "magenta" : "green");
+  if (status === "CHECKED_IN") return tag(t("liff.checkedIn", { time: hhmm(at) }), late ? "magenta" : "green");
   if (status === "MISSED") return tag(t("liff.missed"), "red");
   if (d?.opensAt) return tag(t("liff.window", { from: hhmm(d.opensAt), to: hhmm(d.closesAt) }), "gray");
   return tag(label("status", status.toLowerCase()), "gray");
@@ -147,7 +145,7 @@ async function attempt() {
   if (!data) { show("checkMsg", "error", t("liff.offline.title"), t("liff.offline.body")); return; }
   await Promise.all([loadToday(), loadRecords()]).catch(() => {}); // the result below matters more than a failed refresh
   if (data.result === "ok") show("checkMsg", "success", t("liff.done.title"),
-    [data.duty ? `${data.duty.shift} · ${hhmm(data.duty.checkedInAt)} · ${timing(data.duty)}` : "",
+    [data.duty ? `${data.duty.shift} · ${hhmm(data.duty.checkedInAt)}` : "",
       data.confirmQueued ? t("liff.done.message") : ""].filter(Boolean).join(" · "));
   else if (data.result === "outside_geofence") show("checkMsg", "error", t("liff.far.title"), t("liff.far.body", { dist: Math.round(data.distanceM), radius: data.radiusM }));
   else if (data.result === "low_accuracy") show("checkMsg", "error", t("liff.imprecise.title"), t("liff.imprecise.body", { acc: Math.round(coords.accuracy), need: data.allowedAccuracyM }));
