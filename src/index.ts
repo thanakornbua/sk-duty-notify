@@ -26,6 +26,8 @@ export interface Env {
   GOOGLE_CLIENT_SECRET?: string;
   /** Comma-separated Google Workspace domains allowed to sign in, e.g. "example.ac.th,student.example.ac.th". Empty = any. */
   GOOGLE_ALLOWED_DOMAINS?: string;
+  /** Comma-separated single Google addresses allowed besides those domains (e.g. a backup admin if the school's sign-in fails). */
+  GOOGLE_ALLOWED_EMAILS?: string;
   /** "1" = also allow username + password admin login (break-glass; accounts from scripts/create-admin.mjs). */
   ALLOW_PASSWORD_LOGIN?: string;
   /** Public origin (no trailing slash), used for links in emails. The self-hosted server always sets it. */

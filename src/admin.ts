@@ -10,7 +10,7 @@ import { config } from "./config";
 import type { Env } from "./index";
 import { publishImport, stageImport } from "./importer";
 import type { LineClient } from "./line";
-import { allowedDomains, googleConfigured } from "./google";
+import { allowedDomains, emailAllowed, googleConfigured } from "./google";
 import { attemptsFor, buildToday, exportCsv } from "./report";
 import { emailClientFor } from "./email";
 import { buildTestEmail } from "./messages";
@@ -96,7 +96,7 @@ export async function handleAdmin(
       if (bad >= 0) return json({ error: "invalid_member", index: bad + 1 }, 400);
       const domains = allowedDomains(env);
       const emails = list.map((m) => (typeof m.email === "string" && m.email.trim() ? m.email.trim().toLowerCase() : null));
-      const badMail = emails.findIndex((e) => e !== null && (!EMAIL_RE.test(e) || (domains.length > 0 && !domains.includes(e.split("@")[1]))));
+      const badMail = emails.findIndex((e) => e !== null && (!EMAIL_RE.test(e) || !emailAllowed(env, e)));
       if (badMail >= 0) return json({ error: "invalid_member_email", index: badMail + 1, domains: domains.join(", ") }, 400);
       const dup = emails.findIndex((e, i) => e !== null && emails.indexOf(e) !== i);
       if (dup >= 0) return json({ error: "duplicate_member_email", index: dup + 1 }, 400);
@@ -274,7 +274,7 @@ export async function handleAdmin(
     }
     case "POST /admin/api/admins": {
       const b = await readJson(req);
-      const res = await createAdmin(db, clock, admin, b?.email, b?.displayName, allowedDomains(env));
+      const res = await createAdmin(db, clock, admin, b?.email, b?.displayName, (e) => emailAllowed(env, e), allowedDomains(env));
       return res.ok ? json(res, 201) : json({ error: res.error, domains: res.domains }, res.status);
     }
     case "POST /admin/api/admins/:id/disable":

@@ -14,7 +14,8 @@ import { randomToken, sha256Hex } from "./util";
  *    Google account and hands the browser a one-time token; the link is made when that token comes back from LINE (linking.ts).
  *  - Admins: /auth/google/admin -> Google -> callback -> session cookie. The state is also bound to the browser by a cookie.
  *  - Member portal: /auth/google/member -> Google -> callback -> member session cookie (same browser binding).
- * Only accounts on GOOGLE_ALLOWED_DOMAINS are accepted (Workspace `hd` claim AND the email's domain).
+ * Only accounts on GOOGLE_ALLOWED_DOMAINS are accepted (Workspace `hd` claim AND the email's domain), plus the single
+ * addresses in GOOGLE_ALLOWED_EMAILS.
  */
 
 const AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
@@ -34,6 +35,15 @@ export type GoogleError =
 type Purpose = "member" | "admin" | "portal";
 
 export const googleConfigured = (env: Env) => !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET);
+
+/** Exact addresses allowed besides the domains. They still need a management account or a roster entry. */
+export const allowedEmails = (env: Env): string[] => (env.GOOGLE_ALLOWED_EMAILS ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
+
+/** May this address be put on the roster or the accounts list? (Sign-in also checks Google's `hd` claim.) */
+export function emailAllowed(env: Env, email: string): boolean {
+  const domains = allowedDomains(env);
+  return !domains.length || domains.includes(email.split("@")[1]) || allowedEmails(env).includes(email);
+}
 
 export function allowedDomains(env: Env): string[] {
   return (env.GOOGLE_ALLOWED_DOMAINS ?? "").split(",").map((d) => d.trim().toLowerCase().replace(/^@/, "")).filter(Boolean);
@@ -61,7 +71,8 @@ export async function startGoogle(
     state, code_challenge: challenge, code_challenge_method: "S256", prompt: "select_account",
   });
   // Account-chooser hint only; the domain is enforced on the callback.
-  if (domains.length) q.set("hd", domains.length === 1 ? domains[0] : "*");
+  // Left out when single addresses are allowed: it would hide a personal account from the chooser.
+  if (domains.length && !allowedEmails(env).length) q.set("hd", domains.length === 1 ? domains[0] : "*");
   return { state, url: `${AUTH_URL}?${q}` };
 }
 
@@ -104,7 +115,7 @@ async function exchange(env: Env, origin: string, code: string, verifier: string
   if (c.email_verified !== true) return { ok: false, error: "email_not_verified" };
   const email = c.email.toLowerCase();
   const domains = allowedDomains(env);
-  if (domains.length && (!domains.includes(email.split("@")[1]) || !domains.includes((c.hd ?? "").toLowerCase()))) {
+  if (domains.length && !allowedEmails(env).includes(email) && (!domains.includes(email.split("@")[1]) || !domains.includes((c.hd ?? "").toLowerCase()))) {
     return { ok: false, error: "domain_not_allowed" };
   }
   return { ok: true, email, name: c.name ?? email };

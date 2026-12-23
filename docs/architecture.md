@@ -54,7 +54,7 @@ No Redis or ORM. The self-hosted image is about 330 MB and uses about 100 MB of 
 | Cron | `scheduled()` every minute | n/a |
 
 ### Bindings
-`DB` (D1 or SQLite) · `ASSETS` (static files) · `IP_LIMIT` (rate limit, 120 req / 60 s per IP hash) · secrets: `LINE_CHANNEL_SECRET`, `LINE_CHANNEL_ACCESS_TOKEN`, `LINE_LOGIN_CHANNEL_ID`, `LIFF_ID`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` · settings: `GOOGLE_ALLOWED_DOMAINS`, `ALLOW_PASSWORD_LOGIN` (break-glass), `ADMIN_TOKEN` (dev only). Self-hosted adds `PUBLIC_URL`, `INITIAL_ADMIN_EMAILS`, `SCHEDULER_BATCH_SIZE`, `BACKUP_KEEP`.
+`DB` (D1 or SQLite) · `ASSETS` (static files) · `IP_LIMIT` (rate limit, 120 req / 60 s per IP hash) · secrets: `LINE_CHANNEL_SECRET`, `LINE_CHANNEL_ACCESS_TOKEN`, `LINE_LOGIN_CHANNEL_ID`, `LIFF_ID`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` · settings: `GOOGLE_ALLOWED_DOMAINS`, `GOOGLE_ALLOWED_EMAILS`, `ALLOW_PASSWORD_LOGIN` (break-glass), `ADMIN_TOKEN` (dev only). Self-hosted adds `PUBLIC_URL`, `INITIAL_ADMIN_EMAILS`, `SCHEDULER_BATCH_SIZE`, `BACKUP_KEEP`.
 
 ## 3. Tech stack
 
@@ -191,7 +191,7 @@ QR flyer / OA greeting ──▶ LIFF link page (in LINE) ──ID token──�
   The LINE user id is captured server-side from the verified ID token *before* that step and stored with the state.
 - State: 256-bit random, SHA-256 at rest, 10 min TTL, consumed atomically (`UPDATE … RETURNING`). PKCE S256.
 - The ID token comes straight from Google's token endpoint (TLS + client secret). Checked: `iss`, `aud`, `exp`,
-  `email_verified`, and the email domain **and** `hd` claim are both in `GOOGLE_ALLOWED_DOMAINS`.
+  `email_verified`, and the email domain **and** `hd` claim are both in `GOOGLE_ALLOWED_DOMAINS`, or the exact address is in `GOOGLE_ALLOWED_EMAILS`.
 - Finishing in LINE: the token (`link_confirmations`, SHA-256 at rest, 10 min, single use) is accepted only from the LINE account
   that started the sign-in, so a sign-in link sent to somebody else cannot attach them to the sender's LINE account.
 - A LINE account linked to another member is refused. Re-linking a member replaces their old LINE account.

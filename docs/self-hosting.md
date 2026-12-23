@@ -114,6 +114,7 @@ In [Google Cloud console](https://console.cloud.google.com/) (a project owned by
    - If students are on a **separate** Workspace (e.g. `student.example.ac.th` is its own organisation), choose
      **External** and **Publish** the app. The scopes used (`openid`, `email`, `profile`) need no Google verification.
      The app itself still refuses any account outside `GOOGLE_ALLOWED_DOMAINS`.
+   - Also **External** if you use `GOOGLE_ALLOWED_EMAILS` for a personal address (a backup admin).
 2. **Credentials → Create credentials → OAuth client ID** → *Web application*.
    - Authorized redirect URI: `https://duty.example.ac.th/auth/google/callback`
 3. Copy the client ID and secret.

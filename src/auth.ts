@@ -187,10 +187,10 @@ export const EMAIL_RE = /^[a-z0-9._%+-]{1,64}@[a-z0-9.-]{1,190}\.[a-z]{2,}$/;
  * Any admin can add another by Google email. The account signs in with Google only (no password; must_change 0).
  * `domains`: allowed Google domains (empty = any).
  */
-export async function createAdmin(db: D1Database, clock: Clock, by: Admin, email: unknown, displayName: unknown, domains: string[] = []): Promise<Result> {
+export async function createAdmin(db: D1Database, clock: Clock, by: Admin, email: unknown, displayName: unknown, allowed: (email: string) => boolean, domains: string[]): Promise<Result> {
   const mail = typeof email === "string" ? email.trim().toLowerCase() : "";
   if (!EMAIL_RE.test(mail)) return { ok: false, status: 400, error: "invalid_email" };
-  if (domains.length && !domains.includes(mail.split("@")[1])) return { ok: false, status: 400, error: "email_domain_not_allowed", domains: domains.join(", ") } as Result;
+  if (!allowed(mail)) return { ok: false, status: 400, error: "email_domain_not_allowed", domains: domains.join(", ") } as Result;
   if (typeof displayName !== "string" || !displayName.trim() || displayName.length > 100) return { ok: false, status: 400, error: "invalid_display_name" };
   const now = clock.now();
   try {

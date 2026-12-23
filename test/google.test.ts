@@ -4,7 +4,7 @@ import { handleRequest } from "../src/app";
 import { FixedClock } from "../src/clock";
 import { googleHttp } from "../src/google";
 import { FakeLineClient } from "../src/line-fake";
-import { admin, ADMIN, at, call, D, db, MIN, reset, seedMembers, token } from "./helpers";
+import { admin, ADMIN, at, call, D, db, envExtra, MIN, reset, seedMembers, token } from "./helpers";
 
 let line: FakeLineClient, clock: FixedClock;
 const CLIENT = "test-client.apps.googleusercontent.com";
@@ -187,6 +187,27 @@ describe("admin sign-in with Google", () => {
     for (const next of ["//evil.example/", "/,/evil.example", "/\\evil.example", "/\t/evil.example", "https://evil.example"]) {
       const { state, cookie } = await startAdmin(next);
       expect([next, await (await back(state, "&code=c", { cookie })).text()]).toEqual([next, expect.stringContaining('url=/dashboard"')]);
+    }
+  });
+
+  it("a single allowed address outside the school domains can be an admin; others on its domain cannot", async () => {
+    const create = (email: string) => admin(line, clock, "POST", "/admin/api/admins", { email, displayName: "Backup" });
+    expect((await create("backup@gmail.com")).status).toBe(400);
+    envExtra.GOOGLE_ALLOWED_EMAILS = "Backup@gmail.com";
+    expect((await create("backup@gmail.com")).status).toBeLessThan(300);
+    expect((await create("other@gmail.com")).status).toBe(400);
+
+    let { res, state, cookie } = await startAdmin();
+    expect(new URL(res.headers.get("location")!).searchParams.has("hd")).toBe(false); // personal accounts stay visible in the chooser
+    googleReturns({ email: "backup@gmail.com" });
+    expect((await back(state, "&code=c", { cookie })).status).toBe(200);
+    for (const [claims, error] of [
+      [{ email: "other@gmail.com" }, "domain_not_allowed"],
+      [{ email: "backup@gmail.com", email_verified: false }, "email_not_verified"],
+    ] as const) {
+      ({ state, cookie } = await startAdmin());
+      googleReturns(claims);
+      expect((await back(state, "&code=c", { cookie })).headers.get("location")).toBe(`/login?error=${error}`);
     }
   });
 
