@@ -116,6 +116,9 @@ export const human = (code) => String(code).replace(/_/g, " ");
 /** color: green | red | magenta | purple | blue | cyan | teal | gray | cool-gray | warm-gray | high-contrast | outline */
 export const tag = (text, color = "gray") => el("span", { class: `cds--tag cds--tag--${color} cds--tag--sm` }, el("span", { class: "cds--tag__label" }, text));
 
+/** Illustrated face for a check-in's timing (server's `mood`: happy | meh | angry), or null. Decorative by default: text beside it says the same. */
+export const face = (mood, size = 28, alt = "") => (mood ? el("img", { src: `/faces/${mood}.svg`, width: size, height: size, alt, class: "face" }) : null);
+
 /** Carbon data table. rows: arrays of cell content. */
 export function dataTable({ title, description, columns, rows, empty = t("common.none"), toolbar }) {
   const body = rows.length

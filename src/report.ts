@@ -1,4 +1,5 @@
 import type { Clock } from "./clock";
+import { moodOf } from "./mood";
 import { config } from "./config";
 import { haversineM } from "./geo";
 import { addDays, bangkokDateOf, bangkokInstant, MIN } from "./time";
@@ -100,7 +101,7 @@ export async function buildToday(db: D1Database, clock: Clock, date?: string) {
     return {
       id: d.id, staffCode: d.staff_code, label: d.label, linked: d.linked === 1, shift: d.shift, location: d.location,
       startAt: d.start_at, endAt: d.end_at, status: d.status, late: d.late === 1, checkedInAt: d.checked_in_at,
-      source: d.source, overrideNote: d.override_note,
+      source: d.source, overrideNote: d.override_note, mood: moodOf(d),
       attempts: mine.length, rejected: mine.filter((a) => a.result !== "ok").length,
       lastAttempt: last ? { at: last.submitted_at, result: last.result, reason: last.reason, distanceM: last.distance_m, accuracyM: last.accuracy_m } : null,
       push: pushes(d.member_id, d.id),

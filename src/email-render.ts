@@ -6,7 +6,7 @@
  * loaded from PUBLIC_URL. Every dynamic value is HTML-escaped.
  */
 
-export type Tone = "green" | "magenta" | "blue" | "gray";
+export type Tone = "green" | "yellow" | "magenta" | "blue" | "gray";
 
 export interface EmailDoc {
   lang: "th" | "en";
@@ -17,7 +17,7 @@ export interface EmailDoc {
   badge?: { text: string; tone: Tone };
   intro?: string;
   /** The one result of the message, large, in the badge's colour with the badge under it (check-in time). */
-  hero?: { label: string; value: string };
+  hero?: { label: string; value: string; imageUrl?: string };
   /** Duty blocks: time on the left, shift and place on the right. `listed`: the plain text shows them as bullets (else `rows` has them). */
   duties?: { start: string; end: string; shift: string; location: string; line: string }[];
   dutiesListed?: boolean;
@@ -39,6 +39,7 @@ const C = { text: "#161616", text2: "#525252", bg: "#f4f4f4", card: "#ffffff", b
 /** Panel background and text (all at least 7:1). */
 const TONE: Record<Tone, { bg: string; fg: string }> = {
   green: { bg: "#defbe6", fg: "#0e6027" },
+  yellow: { bg: "#fcf4d6", fg: "#5c4400" },
   magenta: { bg: "#fff0f7", fg: "#9f1853" },
   blue: { bg: "#edf5ff", fg: "#0043ce" },
   gray: { bg: C.bg, fg: C.text },
@@ -66,6 +67,7 @@ export function renderHtml(d: EmailDoc): string {
   const tone = TONE[d.badge?.tone ?? "gray"];
   const hero = d.hero
     ? table(`<tr><td align="center" bgcolor="${tone.bg}" style="background:${tone.bg};border-radius:8px;padding:20px 16px;">` +
+        (d.hero.imageUrl ? `<img src="${esc(d.hero.imageUrl)}" width="88" height="88" alt="" style="display:block;margin:0 auto 10px;border:0;outline:none;">` : "") +
         `<div style="${font(14, 22, tone.fg)}">${esc(d.hero.label)}</div>` +
         `<div style="${font(36, 48, tone.fg, 600)}">${esc(d.hero.value)}</div>` +
         (d.badge ? `<div style="${font(16, 24, tone.fg, 600)}">${esc(d.badge.text)}</div>` : "") + `</td></tr>`, "margin:0 0 20px;")

@@ -1,6 +1,7 @@
 import { config, type MessageKind } from "./config";
 import type { LineMessage } from "./line";
 import { renderHtml, renderText, type EmailDoc } from "./email-render";
+import { moodOf } from "./mood";
 import { shiftLabel } from "./settings";
 import { bangkokTimeOf, dateLabel } from "./time";
 
@@ -85,16 +86,17 @@ export function buildEmail(
     const d = duties[0];
     const shift = shiftLabel(d.shift);
     if (kind === "CONFIRM") {
-      const late = d.late === 1;
+      const mood = moodOf({ ...d, status: "CHECKED_IN", checked_in_at: d.checked_in_at ?? d.start_at }) ?? "happy";
+      const timing = d.late !== 1 ? E.onTime : mood === "angry" ? E.veryLate : E.late;
       doc = {
         ...base, subject: E.receiptSubject(shift, date), title: E.receiptTitle,
-        preheader: `${shift} · ${at(d.checked_in_at ?? d.start_at)} · ${late ? E.late : E.onTime}`,
-        badge: { text: cap(late ? E.late : E.onTime), tone: late ? "magenta" : "green" },
-        hero: { label: L.checkedIn, value: at(d.checked_in_at ?? d.start_at) },
+        preheader: `${shift} · ${at(d.checked_in_at ?? d.start_at)} · ${timing}`,
+        badge: { text: cap(timing), tone: ({ happy: "green", meh: "yellow", angry: "magenta" } as const)[mood] },
+        hero: { label: L.checkedIn, value: at(d.checked_in_at ?? d.start_at), imageUrl: `${publicUrl.replace(/\/+$/, "")}/faces/${mood}.png` },
         rows: [
           ...(member ? [[L.member, `${member.label} (${member.staff_code})`] as [string, string]] : []),
           [L.duty, `${shift} · ${span(d)}`], [L.date, date], [L.location, d.location],
-          [L.checkedIn, `${at(d.checked_in_at ?? d.start_at)} (${late ? E.late : E.onTime})`, "text"],
+          [L.checkedIn, `${at(d.checked_in_at ?? d.start_at)} (${timing})`, "text"],
           [L.method, d.source === "override" ? E.override : E.gps],
           [L.receiptNo, receiptNo(d)],
         ],

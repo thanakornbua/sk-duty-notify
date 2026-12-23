@@ -13,6 +13,7 @@ export interface Schedule {
   reminderTime: string;
   earlyGraceMinutes: number;
   lateAfterMinutes: number;
+  veryLateAfterMinutes: number;
   missedAfterMinutes: number;
   quietHours: { start: string; end: string };
   confirmOnCheckin: boolean;
@@ -25,6 +26,7 @@ const pick = (): Schedule => structuredClone({
   reminderTime: config.reminderTime,
   earlyGraceMinutes: config.earlyGraceMinutes,
   lateAfterMinutes: config.lateAfterMinutes,
+  veryLateAfterMinutes: config.veryLateAfterMinutes,
   missedAfterMinutes: config.missedAfterMinutes,
   quietHours: config.quietHours,
   confirmOnCheckin: config.confirmOnCheckin,
@@ -88,6 +90,9 @@ export function validateSchedule(b: any): { ok: true; value: Schedule } | { ok: 
   if (!HHMM.test(b.reminderTime ?? "")) return bad("reminderTime", "invalid_time");
   if (!int(b.earlyGraceMinutes, 0, 120)) return bad("earlyGraceMinutes", "out_of_range");
   if (!int(b.lateAfterMinutes, 0, 240)) return bad("lateAfterMinutes", "out_of_range");
+  // Settings pages loaded before this field existed do not send it.
+  const veryLateAfterMinutes = b.veryLateAfterMinutes ?? Math.max(DEFAULTS.veryLateAfterMinutes, b.lateAfterMinutes);
+  if (!int(veryLateAfterMinutes, b.lateAfterMinutes, 480)) return bad("veryLateAfterMinutes", "before_late");
   if (!int(b.missedAfterMinutes, 5, 240)) return bad("missedAfterMinutes", "out_of_range");
   if (!HHMM.test(b.quietHours?.start ?? "") || !HHMM.test(b.quietHours?.end ?? "")) return bad("quietHours", "invalid_time");
   if (b.quietHours.start === b.quietHours.end) return bad("quietHours", "invalid");
@@ -100,7 +105,7 @@ export function validateSchedule(b: any): { ok: true; value: Schedule } | { ok: 
     ok: true,
     value: {
       shifts,
-      reminderTime: b.reminderTime, earlyGraceMinutes: b.earlyGraceMinutes, lateAfterMinutes: b.lateAfterMinutes,
+      reminderTime: b.reminderTime, earlyGraceMinutes: b.earlyGraceMinutes, lateAfterMinutes: b.lateAfterMinutes, veryLateAfterMinutes,
       missedAfterMinutes: b.missedAfterMinutes, quietHours: { start: b.quietHours.start, end: b.quietHours.end },
       confirmOnCheckin: b.confirmOnCheckin, messageLanguage: b.messageLanguage, emailMode,
     },

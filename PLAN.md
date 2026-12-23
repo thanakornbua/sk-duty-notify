@@ -27,6 +27,7 @@ Scope (2026-10-29): **5-person prototype, 10 duty days** first (OA quota 300/mon
 ## Assumptions
 All values live in `src/config.ts`; all are unconfirmed defaults.
 - Times: AM 06:30–12:00, PM 14:20–18:00. Reminder 16:00 the Bangkok calendar day before. Window [start − 15 min, end], both edges inclusive. Late = after start + 30:00 (exactly 30:00 is on time). MISSED push at start + 30 min. Quiet hours 21:00–06:00.
+- Faces (illustrated, never emoji; `public/faces`): on time = happy, late = meh, after start + 60 min (`veryLateAfterMinutes`, Settings) or missed = angry. An override is never "very late". Changing the setting also changes the faces of past check-ins; the stored late flag stays.
 - Overnight shifts (end ≤ start) are rejected. A member cannot have overlapping duties in one file.
 - Geofence: radius 100 m, accuracy 50 m by default, per location. A location has 1–20 points; a check-in passes inside ANY of them. Distance stored is to the point with the smallest (distance − radius).
 - Reminder: one per member per date, listing all of that member's PENDING duties; deadline is that member's first start. If a duty is added to a date after its reminder went out, no second reminder is sent (the PROMPT still is).

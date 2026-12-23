@@ -32,7 +32,7 @@
 </main>
 <main class="page page--bare page--narrow" id="done" hidden></main>
 <script type="module">
-import { button, el, tag } from "/admin-common.js";
+import { button, el, face, tag } from "/admin-common.js";
 import { has, lang, t } from "/i18n.js";
 import { $, api, hhmm, initLiff, setupPage, show } from "./liff.js";
 import { submitCheckin } from "/checkin.js";
@@ -66,7 +66,7 @@ function render() {
   $("duties").replaceChildren(...(state.duties.length ? state.duties.map((d) => el("div", { class: "cds--tile" },
     el("div", { class: "h3" }, `${d.shift} · ${hhmm(d.startAt)}–${hhmm(d.endAt)}`),
     el("p", { class: "body secondary" }, d.location),
-    el("div", { style: "margin-top:.5rem" }, d.status === "CHECKED_IN"
+    el("div", { class: "with-face", style: "margin-top:.5rem" }, face(d.mood, 40), d.status === "CHECKED_IN"
       ? tag(t("liff.checkedIn", { time: hhmm(d.checkedInAt) }) + (d.late ? ` · ${t("liff.late")}` : ""), d.late ? "magenta" : "green")
       : d.status === "MISSED" ? tag(t("liff.missed"), "red")
       : tag(t("liff.window", { from: hhmm(d.opensAt), to: hhmm(d.closesAt) }), "gray"))))
@@ -88,18 +88,12 @@ function render() {
 /** Full-page "done" view after a successful (or already recorded) check-in. */
 function done(res) {
   const d = res.duty;
-  const ns = "http://www.w3.org/2000/svg";
-  const icon = document.createElementNS(ns, "svg");
-  icon.setAttribute("viewBox", "0 0 32 32"); icon.setAttribute("class", "done-icon"); icon.setAttribute("aria-hidden", "true");
-  const path = document.createElementNS(ns, "path"); // Carbon icon: checkmark--filled
-  path.setAttribute("d", "M16,2A14,14,0,1,0,30,16,14,14,0,0,0,16,2ZM14,21.5908l-5-5L10.5906,15,14,18.4092,21.41,11l1.5957,1.5859Z");
-  icon.append(path);
   const fact = (k, v) => [el("dt", { class: "body" }, t(k)), el("dd", { class: "body" }, v)];
   const already = res.reason === "already_checked_in";
   $("done").replaceChildren(
-    icon,
-    el("h1", { class: "h1", style: "margin-top:0" }, t("liff.done.title")),
-    tag(t(d.late ? "liff.done.late" : "liff.done.onTime"), d.late ? "magenta" : "green"),
+    face(d.mood ?? "happy", 128),
+    el("h1", { class: "h1" }, t("liff.done.title")),
+    tag(t(!d.late ? "liff.done.onTime" : d.mood === "angry" ? "liff.done.veryLate" : "liff.done.late"), d.late ? "magenta" : "green"),
     el("dl", { class: "facts" },
       ...fact("liff.done.duty", `${d.shift} · ${hhmm(d.startAt)}–${hhmm(d.endAt)}`),
       ...fact("liff.done.location", d.location),

@@ -1,5 +1,6 @@
 import type { Clock } from "./clock";
 import { config } from "./config";
+import { moodOf } from "./mood";
 import { nearestPoint, type Point } from "./geo";
 import type { LineClient } from "./line";
 import { bangkokDateOf, MIN } from "./time";
@@ -24,13 +25,14 @@ interface DutyRow {
   status: string;
   checked_in_at: number | null;
   late: number | null;
+  source: string | null;
   location_id: number;
   location: string;
   allowed_accuracy_m: number;
 }
 
 const DUTY_SQL = `
-  SELECT d.id, d.member_id, d.duty_date, d.shift, d.start_at, d.end_at, d.status, d.checked_in_at, d.late,
+  SELECT d.id, d.member_id, d.duty_date, d.shift, d.start_at, d.end_at, d.status, d.checked_in_at, d.late, d.source,
          d.location_id, l.name AS location, l.allowed_accuracy_m
   FROM duties d JOIN locations l ON l.id = d.location_id`;
 
@@ -53,7 +55,7 @@ const view = (d: DutyRow, now: number) => {
   const w = windowOf(d);
   return {
     id: d.id, date: d.duty_date, shift: d.shift, location: d.location, startAt: d.start_at, endAt: d.end_at,
-    opensAt: w.opensAt, closesAt: w.closesAt, status: d.status, checkedInAt: d.checked_in_at, late: d.late === 1,
+    opensAt: w.opensAt, closesAt: w.closesAt, status: d.status, checkedInAt: d.checked_in_at, late: d.late === 1, mood: moodOf(d),
     open: d.status === "PENDING" && now >= w.opensAt && now <= w.closesAt,
   };
 };

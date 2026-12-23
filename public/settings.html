@@ -85,12 +85,13 @@ function build(s) {
       : notification("error", t("set.email.testFailed"), r.data.detail ?? errText(r.data)));
   } });
   f.earlyGraceMinutes = num("early", t("set.early"), s.earlyGraceMinutes, t("set.earlyHelp"), 0, 120);
+  f.veryLateAfterMinutes = num("veryLate", t("set.veryLateAfter"), s.veryLateAfterMinutes, t("set.veryLateHelp"), 0, 480);
   f.lateAfterMinutes = num("late", t("set.lateAfter"), s.lateAfterMinutes, t("set.lateHelp"), 0, 240);
 
   const section = (title, ...rows) => el("div", { class: "cds--tile stack", style: "margin-top:1rem" }, el("h2", { class: "h3" }, title), ...rows);
   $("form").replaceChildren(
     section(t("set.shifts"), f.shiftsBox),
-    section(t("set.window"), el("div", { class: "row row--fields" }, f.earlyGraceMinutes, f.lateAfterMinutes)),
+    section(t("set.window"), el("div", { class: "row row--fields" }, f.earlyGraceMinutes, f.lateAfterMinutes, f.veryLateAfterMinutes)),
     section(t("set.messages"), el("div", { class: "row row--fields" }, f.reminderTime, f.missedAfterMinutes), el("div", { class: "row row--fields" }, f.messageLanguage), f.confirmOnCheckin),
     section(t("set.quiet"), el("div", { class: "row row--fields" }, f["quietHours.start"], f["quietHours.end"])),
     section(t("set.email"), el("p", { class: "body secondary" }, t("set.emailIntro")), emailStatus,
@@ -109,7 +110,7 @@ $("form").addEventListener("submit", async (e) => {
     shifts: liveShifts().map((r) => ({ code: r.code.input.value.trim().toUpperCase(), name: r.name.input.value.trim(), start: r.start.input.value.trim(), end: r.end.input.value.trim() })),
     reminderTime: v("reminderTime"), missedAfterMinutes: Number(v("missedAfterMinutes")), messageLanguage: v("messageLanguage"),
     confirmOnCheckin: f.confirmOnCheckin.input.checked, quietHours: { start: v("quietHours.start"), end: v("quietHours.end") },
-    earlyGraceMinutes: Number(v("earlyGraceMinutes")), lateAfterMinutes: Number(v("lateAfterMinutes")),
+    earlyGraceMinutes: Number(v("earlyGraceMinutes")), lateAfterMinutes: Number(v("lateAfterMinutes")), veryLateAfterMinutes: Number(v("veryLateAfterMinutes")),
     emailMode: v("emailMode"),
   };
   const r = await api("POST", "/admin/api/settings", body);

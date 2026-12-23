@@ -55,7 +55,7 @@
 </main>
 <script type="module">
 // Member portal: the member's own duties, check-in history and a browser check-in (Google session; no LINE needed).
-import { button, dataTable, el, footer, langSwitch, notification, tag } from "/admin-common.js";
+import { button, dataTable, el, face, footer, langSwitch, notification, tag } from "/admin-common.js";
 import { submitCheckin } from "/checkin.js";
 import { applyStatic, dateLong, has, hhmm, label, lang, t } from "/i18n.js";
 
@@ -80,6 +80,8 @@ if (err) {
   history.replaceState(null, "", "/me");
 }
 
+const timing = (d) => t(!d.late ? "liff.done.onTime" : d.mood === "angry" ? "liff.done.veryLate" : "liff.done.late");
+
 /* ------------------------------------------------------- today + check-in */
 const reason = (code) => (has(`lr.${code}.t`) ? [t(`lr.${code}.t`), t(`lr.${code}.b`)] : [t("liff.error"), String(code ?? "")]);
 let state = null, skew = 0, timer = null, busy = false, tick = () => {};
@@ -97,7 +99,7 @@ async function loadToday() {
   $("todayDuties").replaceChildren(...(data.duties.length ? data.duties.map((d) => el("div", { class: "cds--tile" },
     el("div", { class: "h3" }, `${d.shift} · ${hhmm(d.startAt)}–${hhmm(d.endAt)}`),
     el("p", { class: "body secondary" }, d.location),
-    el("div", { style: "margin-top:.5rem" }, statusTag(d.status, d.late, d.checkedInAt, d)))) : [el("p", { class: "body secondary" }, t("liff.noDuty"))]));
+    el("div", { style: "margin-top:.5rem" }, withFace(d, statusTag(d.status, d.late, d.checkedInAt, d), 40)))) : [el("p", { class: "body secondary" }, t("liff.noDuty"))]));
   const cur = data.current && data.duties.find((d) => d.id === data.current.dutyId);
   $("action").hidden = !cur || data.needsConsent;
   clearInterval(timer);
@@ -111,6 +113,8 @@ async function loadToday() {
   tick();
   timer = setInterval(tick, 5000);
 }
+
+const withFace = (d, node, size) => el("div", { class: "with-face" }, face(d.mood, size), node);
 
 function statusTag(status, late, at, d) {
   if (status === "CHECKED_IN") return tag(t("liff.checkedIn", { time: hhmm(at) }) + (late ? ` · ${t("liff.late")}` : ""), late ? "magenta" : "green");
@@ -143,7 +147,7 @@ async function attempt() {
   if (!data) { show("checkMsg", "error", t("liff.offline.title"), t("liff.offline.body")); return; }
   await Promise.all([loadToday(), loadRecords()]).catch(() => {}); // the result below matters more than a failed refresh
   if (data.result === "ok") show("checkMsg", "success", t("liff.done.title"),
-    [data.duty ? `${data.duty.shift} · ${hhmm(data.duty.checkedInAt)} · ${t(data.duty.late ? "liff.done.late" : "liff.done.onTime")}` : "",
+    [data.duty ? `${data.duty.shift} · ${hhmm(data.duty.checkedInAt)} · ${timing(data.duty)}` : "",
       data.confirmQueued ? t("liff.done.message") : ""].filter(Boolean).join(" · "));
   else if (data.result === "outside_geofence") show("checkMsg", "error", t("liff.far.title"), t("liff.far.body", { dist: Math.round(data.distanceM), radius: data.radiusM }));
   else if (data.result === "low_accuracy") show("checkMsg", "error", t("liff.imprecise.title"), t("liff.imprecise.body", { acc: Math.round(coords.accuracy), need: data.allowedAccuracyM }));
@@ -175,7 +179,7 @@ async function loadRecords() {
     rows: hist.map((d) => {
       const last = d.attempts.at(-1);
       return [el("div", {}, ...when(d)), d.location,
-        el("div", {}, statusTag(d.status, d.late, d.checkedInAt), d.source === "override" ? el("span", { class: "helper" }, t("me.override")) : ""),
+        withFace(d, el("div", {}, statusTag(d.status, d.late, d.checkedInAt), d.source === "override" ? el("span", { class: "helper" }, t("me.override")) : "")),
         d.attempts.length ? el("div", {}, String(d.attempts.length),
           last && last.result !== "ok" ? el("span", { class: "helper" }, `${t("me.lastTry")}: ${label("result", last.result)}${last.reason ? ` (${label("reason", last.reason)})` : ""}`) : "") : "0"];
     }),

@@ -5,6 +5,7 @@ import type { Clock } from "./clock";
 import { config } from "./config";
 import type { Env } from "./index";
 import type { LineClient } from "./line";
+import { moodOf } from "./mood";
 import { addDays, bangkokDateOf, MIN } from "./time";
 import { json, readJson, sha256Hex } from "./util";
 
@@ -96,7 +97,7 @@ export async function memberRecords(db: D1Database, memberId: number, from: stri
   ]);
   const rows = duties.results.map((d) => ({
     id: d.id, date: d.duty_date, shift: d.shift, location: d.location, startAt: d.start_at, endAt: d.end_at, status: d.status,
-    late: d.late === 1, checkedInAt: d.checked_in_at, source: d.source,
+    late: d.late === 1, checkedInAt: d.checked_in_at, source: d.source, mood: moodOf(d),
     attempts: attempts.results.filter((a) => a.duty_id === d.id).map((a) => ({
       at: a.submitted_at, result: a.result, reason: a.reason, distanceM: a.distance_m, accuracyM: a.accuracy_m, via: a.via,
     })),

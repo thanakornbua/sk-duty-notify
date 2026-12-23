@@ -38,6 +38,8 @@ export const config = {
   earlyGraceMinutes: 15,
   /** A check-in later than start + lateAfterMinutes is recorded late. Exactly start + 30:00 is on time. [ASSUMPTION] */
   lateAfterMinutes: 30,
+  /** A late check-in after start + veryLateAfterMinutes gets the angry face instead of the neutral one (src/mood.ts). [ASSUMPTION] */
+  veryLateAfterMinutes: 60,
   /** The one "missed check-in" push goes out at start + missedAfterMinutes if still PENDING. [ASSUMPTION] */
   missedAfterMinutes: 30,
   /** Nothing is pushed between these Bangkok times; jobs wait until the end, or fail if past their deadline. */
@@ -140,7 +142,7 @@ export const config = {
           method: "Method", receiptNo: "Receipt no.", window: "Check-in window",
         },
         timeSuffix: "",
-        onTime: "on time", late: "late", gps: "location check (GPS)", override: "recorded by a coordinator",
+        onTime: "on time", late: "late", veryLate: "very late", gps: "location check (GPS)", override: "recorded by a coordinator",
         windowNote: (early: number) => `Check-in opens ${early} min before each start, at the duty location only.`,
         keepNote: "Keep this email as your record. If anything here is wrong, tell your duty coordinator and quote the receipt number.",
         ctaCheckIn: "Check in", ctaDuties: "View my duties", ctaRecord: "View my record",
@@ -184,7 +186,7 @@ export const config = {
           method: "วิธี", receiptNo: "เลขที่", window: "ช่วงเวลาเช็กอิน",
         },
         timeSuffix: " น.",
-        onTime: "ตรงเวลา", late: "สาย", gps: "ตรวจตำแหน่ง (GPS)", override: "บันทึกโดยผู้ดูแล",
+        onTime: "ตรงเวลา", late: "สาย", veryLate: "สายมาก", gps: "ตรวจตำแหน่ง (GPS)", override: "บันทึกโดยผู้ดูแล",
         windowNote: (early: number) => `เช็กอินได้ก่อนเวลาเริ่ม ${early} นาที และต้องอยู่ในพื้นที่เวรเท่านั้น`,
         keepNote: "เก็บอีเมลนี้ไว้เป็นหลักฐาน หากข้อมูลไม่ถูกต้อง แจ้งผู้ดูแลเวรพร้อมเลขที่ใบยืนยัน",
         ctaCheckIn: "เช็กอิน", ctaDuties: "ดูเวรของฉัน", ctaRecord: "ดูประวัติของฉัน",
