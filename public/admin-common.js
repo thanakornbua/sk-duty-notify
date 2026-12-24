@@ -52,7 +52,7 @@ export async function shell(active) {
     el("nav", { class: "cds--header__nav", "aria-label": "Main" }, el("ul", { class: "cds--header__menu-bar" }, NAV.map(link))),
     el("div", { class: "cds--header__global" },
       langSwitch(),
-      el("a", { class: "cds--link who body", href: "/account" }, user.displayName),
+      el("a", { class: "cds--link who body", href: "/account", title: t("nav.account"), "aria-label": `${user.displayName} · ${t("nav.account")}` }, user.displayName),
       button(t("act.signOut"), { kind: "ghost", size: "sm", onclick: async () => { await api("POST", "/admin/api/logout"); location.href = "/login"; } })));
   const mobile = el("nav", { class: "mobile-nav", "aria-label": "Main" },
     ...NAV.map(([href, key]) => el("a", { href, "aria-current": href === active ? "page" : null }, t(key))),
@@ -67,9 +67,9 @@ export const footer = () => el("footer", { class: "app-footer helper" },
   el("span", {}, "SK Duty"), el("span", { "aria-hidden": "true" }, "·"),
   el("a", { class: "cds--link cds--link--sm", href: "/credits" }, t("credits.link")));
 
-export function button(label, { kind = "primary", size, onclick, type = "button", disabled, full, id } = {}) {
+export function button(label, { kind = "primary", size, onclick, type = "button", disabled, full, id, label: name } = {}) {
   const cls = ["cds--btn", `cds--btn--${kind}`, size && `cds--btn--${size}`, full && "cds--btn--full"].filter(Boolean).join(" ");
-  return el("button", { class: cls, type, onclick, disabled, id }, label);
+  return el("button", { class: cls, type, onclick, disabled, id, "aria-label": name }, label);
 }
 
 /** Carbon text input. Returns the wrapper; `.input` is the <input>, `.invalid(msg)` shows/clears an error. */
@@ -145,7 +145,7 @@ export function dataTable({ title, description, columns, rows, empty = t("common
     : [el("tr", {}, el("td", { colspan: columns.length, class: "secondary" }, empty))];
   return el("div", { class: "cds--data-table-container" },
     title ? el("div", { class: "cds--data-table-header" },
-      el("h4", { class: "cds--data-table-header__title" }, title),
+      el("h2", { class: "cds--data-table-header__title" }, title),
       description ? el("p", { class: "cds--data-table-header__description" }, description) : null) : null,
     toolbar ? el("section", { class: "cds--table-toolbar" }, el("div", { class: "cds--toolbar-content" }, toolbar)) : null,
     el("div", { class: "cds--data-table-content table-scroll" },
@@ -154,7 +154,8 @@ export function dataTable({ title, description, columns, rows, empty = t("common
         el("tbody", {}, body))));
 }
 
-/** Carbon modal. Resolves true on the primary button, false on cancel / Escape. `validate` may be async; a returned text keeps it open. */
+/** Carbon modal. Resolves true on the primary button, false on cancel / Escape. `validate` may be async; a returned text keeps it open.
+ * `body` may be a function of close(value), for extra buttons that end the dialog with their own value. */
 export function modal({ title, label, body, primary = t("act.done"), secondary = t("act.cancel"), danger = false, validate }) {
   return new Promise((resolve) => {
     const err = el("div");
@@ -165,7 +166,7 @@ export function modal({ title, label, body, primary = t("act.done"), secondary =
         el("div", { class: "cds--modal-header" },
           label ? el("h2", { class: "cds--modal-header__label" }, label) : null,
           el("h3", { class: "cds--modal-header__heading" }, title)),
-        el("div", { class: "cds--modal-content" }, body, err),
+        el("div", { class: "cds--modal-content" }, typeof body === "function" ? body((v) => close(v)) : body, err),
         el("div", { class: "cds--modal-footer cds--btn-set" }, cancel, ok)));
     const close = (v) => { box.remove(); document.removeEventListener("keydown", esc); resolve(v); };
     const esc = (e) => { if (e.key === "Escape") close(false); };

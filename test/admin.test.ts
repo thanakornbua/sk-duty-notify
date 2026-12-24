@@ -124,7 +124,7 @@ describe("admin API", () => {
 
     // File import: blanks keep what is stored; a preview changes nothing.
     const preview = await save([{ staffCode: "S200", label: "Newer" }, { staffCode: "S201", label: "Other" }], { preview: true });
-    expect(preview.body).toEqual({ added: 1, updated: 1, renamed: [{ staffCode: "S200", from: "New", to: "Newer" }] });
+    expect(preview.body).toEqual({ added: 1, updated: 1, inactive: 0, renamed: [{ staffCode: "S200", from: "New", to: "Newer" }] });
     expect((await row("S200"))!.label).toBe("New");
     await save([{ staffCode: "S200", label: "Newer" }]);
     expect(await row("S200")).toMatchObject({ label: "Newer", grp: "Math", email: "n@school.test" });
@@ -132,6 +132,37 @@ describe("admin API", () => {
     expect((await save([{ staffCode: "S200", label: "Newer" }], { mode: "update" })).status).toBe(200);
     expect(await row("S200")).toMatchObject({ grp: null, email: null });
     expect((await save([{ staffCode: "S999", label: "x" }], { mode: "update" })).status).toBe(404);
+  });
+
+  it("deactivating cancels upcoming duties and locks the member out; a file does not bring them back", async () => {
+    const list = async () => ((await (await admin(line, clock, "GET", "/admin/api/members")).json()) as any).members;
+    const one = async () => (await list()).find((m: any) => m.staff_code === "S001");
+    const before = await one();
+    expect(before).toMatchObject({ active: 1, upcoming: 2 });
+    const res = await admin(line, clock, "POST", `/admin/api/members/${before.id}/deactivate`);
+    expect(await res.json()).toEqual({ ok: true, cancelled: 2 });
+    expect(await one()).toMatchObject({ active: 0, upcoming: 0, linked: 1 });
+    expect((await today()).counts.total).toBe(18);
+    expect((await call(line, clock, "POST", "/api/checkin/start", { idToken: token(1) })).status).not.toBe(200);
+    await runScheduler({ db, clock: new FixedClock(at(D, "06:41")), line, liffId: LIFF, rand: () => 0.5 });
+    expect((await db.prepare("SELECT COUNT(*) AS n FROM outbox WHERE member_id = ? AND status = 'API_ACCEPTED'").bind(before.id).first<{ n: number }>())!.n).toBe(0);
+
+    const file = { members: [{ staffCode: "S001", label: before.label }] };
+    expect(await (await admin(line, clock, "POST", "/admin/api/members", { ...file, preview: true })).json()).toMatchObject({ updated: 1, inactive: 1 });
+    await admin(line, clock, "POST", "/admin/api/members", file);
+    expect((await one()).active).toBe(0);
+    expect((await admin(line, clock, "POST", `/admin/api/members/${before.id}/activate`)).status).toBe(200);
+    expect(await one()).toMatchObject({ active: 1, upcoming: 0 });
+    expect((await admin(line, clock, "POST", "/admin/api/members/9999/deactivate")).status).toBe(404);
+    expect((await admin(line, clock, "POST", "/admin/api/members/9999/activate")).status).toBe(404);
+  });
+
+  it("unlinking LINE also unpins messages waiting for a retry", async () => {
+    await db.prepare(`INSERT INTO outbox (kind, channel, dedupe_key, member_id, duty_date, duty_id, status, due_at, deadline_at, next_attempt_at, target_user_id, payload, retry_key, created_at, updated_at)
+       VALUES ('REMINDER', 'line', 'pinned', 1, ?, NULL, 'RETRY_WAIT', 0, 0, 0, 'old', '[]', 'k', 0, 0)`).bind(D).run();
+    expect((await admin(line, clock, "POST", "/admin/api/members/1/unlink")).status).toBe(200);
+    expect(await db.prepare("SELECT target_user_id, payload, retry_key FROM outbox WHERE dedupe_key = 'pinned'").first()).toEqual({ target_user_id: null, payload: null, retry_key: null });
+    expect((await db.prepare("SELECT line_user_id FROM members WHERE id = 1").first())!.line_user_id).toBeNull();
   });
 
   it("a new location never replaces one that uses the same code", async () => {

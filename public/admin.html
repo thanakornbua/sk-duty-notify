@@ -19,8 +19,6 @@
 
   <h2 class="h2" data-i18n="members.addTitle"></h2>
   <div id="memberForm" class="cds--tile stack"></div>
-  <div id="adminMsg" style="margin-top:1rem"></div>
-  <div id="members"></div>
 
   <h2 class="h2" data-i18n="members.bulk"></h2>
   <div class="cds--tile stack">
@@ -34,9 +32,14 @@
     <div id="memberImportOut"></div>
   </div>
 
+  <h2 class="h2" data-i18n="members.members"></h2>
+  <div class="row row--fields" id="filters"></div>
+  <p class="helper" id="count" role="status" style="margin:.75rem 0 .5rem"></p>
+  <div id="adminMsg"></div>
+  <div id="members"></div>
 </main>
 <script type="module">
-import { api, button, dataTable, el, modal, notification, shell, tag, textInput } from "/admin-common.js";
+import { api, button, dataTable, el, modal, notification, select, shell, tag, textInput } from "/admin-common.js";
 import { errText, t } from "/i18n.js";
 
 await shell("/admin");
@@ -68,18 +71,37 @@ async function editMember(m) {
   const n = textInput({ id: "e-name", label: t("members.name"), value: m.label });
   const e = textInput({ id: "e-email", label: t("members.email"), type: "email", value: m.email ?? "", autocapitalize: "none", spellcheck: "false" });
   const g = textInput({ id: "e-group", label: t("members.group"), value: m.grp ?? "" });
-  const saved = await modal({
+  const action = await modal({
     label: m.staff_code, title: t("members.editTitle"), primary: t("act.save"),
-    body: el("div", { class: "stack" }, el("p", { class: "body" }, t("members.editBody")), n, e, g),
+    body: (close) => el("div", { class: "stack" }, el("p", { class: "body" }, t("members.editBody")), n, e, g,
+      el("div", { class: "row" },
+        m.linked ? button(t("members.unlink"), { kind: "danger--ghost", size: "sm", onclick: () => close("unlink") }) : null,
+        m.active ? button(t("members.deactivate"), { kind: "danger--ghost", size: "sm", onclick: () => close("deactivate") })
+          : button(t("members.activate"), { kind: "ghost", size: "sm", onclick: () => close("activate") }))),
     validate: async () => {
       if (!n.input.value.trim()) return t("members.needName");
       const r = await api("POST", "/admin/api/members", { mode: "update", members: [{ staffCode: m.staff_code, label: n.input.value.trim(), email: e.input.value.trim(), group: g.input.value.trim() }] });
       return r.ok ? null : errText(r.data);
     },
   });
-  if (!saved) return;
+  if (typeof action === "string") return memberAction(m, action);
+  if (!action) return;
   $("adminMsg").replaceChildren(notification("success", t("members.edited"), `${m.staff_code} · ${n.input.value.trim()}`));
   loadMembers();
+}
+
+/** Unlink LINE, deactivate or activate, after saying what it does to this person. */
+async function memberAction(m, action) {
+  const vars = { name: m.label, code: m.staff_code, n: m.upcoming };
+  const admin = m.email && byEmail.get(m.email);
+  const lines = action === "deactivate"
+    ? [t("members.deactivateBody"), m.upcoming ? t("members.deactivateDuties", vars) : null, admin && !admin.disabled ? t("members.deactivateAdmin") : null]
+    : [t(`members.${action}Body`)];
+  if (!(await modal({ label: m.staff_code, title: t(`members.${action}Title`, vars), primary: t(`members.${action}`), danger: action !== "activate",
+    body: el("div", { class: "stack" }, lines.filter(Boolean).map((x) => el("p", { class: "body" }, x))) }))) return;
+  const r = await api("POST", `/admin/api/members/${m.id}/${action}`);
+  $("adminMsg").replaceChildren(r.ok ? notification("success", t(`members.${action}Done`, vars)) : notification("error", t("acc.failed"), errText(r.data)));
+  if (r.ok) loadMembers();
 }
 
 /* Bulk member import: header row with staff_code, name, email, group (any order, case-insensitive). */
@@ -101,9 +123,10 @@ $("memberFile").addEventListener("change", async () => {
   // Say what the file will do to people already in the list before saving anything.
   const plan = await api("POST", "/admin/api/members", { members, preview: true });
   if (!plan.ok) { out.append(notification("error", t("members.bulkFailed"), errText(plan.data))); return; }
-  const { added, updated, renamed } = plan.data;
+  const { added, updated, inactive, renamed } = plan.data;
   if (updated && !(await modal({ title: t("members.bulkConfirm"), primary: t("members.bulkGo"), body: el("div", { class: "stack" },
     el("p", { class: "body" }, t("members.bulkCounts", { added, updated })),
+    inactive ? el("p", { class: "body" }, t("members.bulkInactive", { n: inactive })) : null,
     renamed.length ? el("p", { class: "body" }, el("strong", {}, t("members.bulkRenamed"))) : null,
     renamed.length ? el("ul", { class: "body" }, renamed.slice(0, 20).map((x) => el("li", {}, `${x.staffCode}: ${x.from} → ${x.to}`)),
       renamed.length > 20 ? el("li", {}, t("members.bulkMore", { n: renamed.length - 20 })) : null) : null) }))) return;
@@ -115,6 +138,7 @@ $("memberFile").addEventListener("change", async () => {
 /* Admin rights: a management account with the member's email. A disabled account is enabled again. */
 function adminCell(m, account) {
   if (account && !account.disabled) return tag(t("members.isAdmin"), "blue");
+  if (!m.active) return "";
   if (!m.email) return el("span", { class: "helper" }, t("members.adminNeedsEmail"));
   return button(t("members.makeAdmin"), { kind: "ghost", size: "sm", onclick: () => makeAdmin(m, account) });
 }
@@ -127,21 +151,42 @@ async function makeAdmin(m, account) {
   if (r.ok) loadMembers();
 }
 
+/* The list: search and filter work on what is already loaded, and stay as they are after a change. */
+let members = [], byEmail = new Map();
+const search = textInput({ id: "q", label: t("members.search"), type: "search", helper: t("members.searchHelp"), autocomplete: "off", spellcheck: "false" });
+const show = select({ id: "show", label: t("members.show"), value: "all",
+  options: [["all", t("members.show.all")], ["unlinked", t("members.show.unlinked")], ["noEmail", t("members.show.noEmail")], ["inactive", t("members.show.inactive")]] });
+$("filters").append(search, show);
+search.input.addEventListener("input", renderMembers);
+show.input.addEventListener("change", renderMembers);
+const SHOW = { all: () => true, unlinked: (m) => m.active && !m.linked, noEmail: (m) => m.active && !m.email, inactive: (m) => !m.active };
+
 async function loadMembers() {
   const [{ ok, data }, accounts] = await Promise.all([api("GET", "/admin/api/members"), api("GET", "/admin/api/admins")]);
   if (!ok || !accounts.ok) return;
-  const byEmail = new Map(accounts.data.admins.map((a) => [a.email, a]));
+  byEmail = new Map(accounts.data.admins.map((a) => [a.email, a]));
+  members = data.members.sort((a, b) => b.active - a.active); // deactivated people last
+  renderMembers();
+}
+
+function renderMembers() {
+  const words = search.input.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const found = members.filter((m) => {
+    const text = [m.staff_code, m.label, m.email, m.grp].join(" ").toLowerCase();
+    return SHOW[show.input.value](m) && words.every((w) => text.includes(w));
+  });
+  $("count").textContent = found.length === members.length ? t("members.count", { n: members.length }) : t("members.found", { n: found.length, total: members.length });
   $("members").replaceChildren(dataTable({
-    title: t("members.members"), description: t("members.count", { n: data.members.length }),
     columns: [t("col.staffCode"), t("col.name"), t("col.email"), t("col.group"), t("col.line"), t("col.consent"), t("col.admin"), ""],
-    rows: data.members.map((m) => [
-      el("span", { class: "mono" }, m.staff_code), m.label, m.email ? el("span", { class: "mono" }, m.email) : el("span", { class: "helper" }, "—"), m.grp ?? "",
+    rows: found.map((m) => [
+      el("span", { class: "mono" }, m.staff_code), el("div", {}, el("div", {}, m.label), m.active ? null : tag(t("members.inactive"), "red")),
+      m.email ? el("span", { class: "mono" }, m.email) : el("span", { class: "helper" }, "—"), m.grp ?? "",
       m.linked ? tag(t("members.linked"), "green") : tag(t("members.notLinked"), "warm-gray"),
       m.consent_at ? tag(t("members.consentGiven"), "green") : tag(t("members.consentNot"), "gray"),
       adminCell(m, m.email && byEmail.get(m.email)),
-      button(t("members.edit"), { kind: "ghost", size: "sm", onclick: () => editMember(m) }),
+      el("div", { class: "row-action" }, button(t("members.edit"), { kind: "ghost", size: "sm", onclick: () => editMember(m), label: t("members.editOne", { name: m.label }) })),
     ]),
-    empty: t("members.none"),
+    empty: t(members.length ? "members.noMatch" : "members.none"),
   }));
 }
 

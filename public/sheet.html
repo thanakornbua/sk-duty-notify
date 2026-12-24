@@ -20,7 +20,7 @@
   <div id="msg" style="margin-top:1rem"></div>
   <div id="quiet" style="margin-top:1rem"></div>
   <div id="grid" style="margin-top:1rem"></div>
-  <div class="row" style="margin-top:1rem"><span class="grow"></span><span id="actions"></span></div>
+  <div class="row sheet-actions"><span class="grow"></span><span id="actions"></span></div>
   <div id="review" style="margin-top:1rem"></div>
 
   <h2 class="h2" data-i18n="sheet.import"></h2>
@@ -131,8 +131,10 @@ function cell(m, date) {
     const id = `c-${k.replace(/[^A-Za-z0-9]/g, "_")}`;
     const text = el("span", { class: "cds--checkbox-label-text" }, tickText(shift, ticks.get(k)));
     const lab = el("label", { class: "cds--checkbox-label", for: id, title: shiftTitle(shift, ticks.get(k)) }, text);
+    // Read aloud on its own, a tick must say whose it is and which day.
+    const spoken = () => `${m.label} ${m.staffCode}, ${dayShort(date)}, ${tickText(shift, ticks.get(k))}`;
     const input = el("input", { type: "checkbox", class: "cds--checkbox", id, checked: ticks.has(k), disabled: locked,
-      title: locked ? t("sheet.locked") : null,
+      title: locked ? t("sheet.locked") : null, "aria-label": spoken(),
       onchange: async (e) => {
         // Ticking an existing duty again brings that duty back, with its own location and times.
         // A new tick keeps the location chosen when it was made; choosing another one later does not move it.
@@ -145,6 +147,7 @@ function cell(m, date) {
         }
         text.textContent = tickText(shift, ticks.get(k));
         lab.title = shiftTitle(shift, ticks.get(k));
+        input.setAttribute("aria-label", spoken());
         dirty = true; staged = null; $("review").replaceChildren(); actions();
       } });
     box.append(el("div", { class: "cds--checkbox-wrapper" }, input, lab));

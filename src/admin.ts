@@ -83,8 +83,10 @@ export async function handleAdmin(
     /* ------------------------------------------------------------- members */
     case "GET /admin/api/members": {
       const { results } = await db.prepare(
-        `SELECT id, staff_code, label, grp, email, active, line_user_id IS NOT NULL AS linked, linked_at, consent_at FROM members ORDER BY staff_code`,
-      ).all();
+        `SELECT id, staff_code, label, grp, email, active, line_user_id IS NOT NULL AS linked, linked_at, consent_at,
+                (SELECT COUNT(*) FROM duties d WHERE d.member_id = members.id AND d.status = 'PENDING' AND d.end_at > ?) AS upcoming
+         FROM members ORDER BY staff_code`,
+      ).bind(now).all();
       return json({ members: results });
     }
     case "POST /admin/api/members": {
@@ -103,15 +105,15 @@ export async function handleAdmin(
       const dup = emails.findIndex((e, i) => e !== null && emails.indexOf(e) !== i);
       if (dup >= 0) return json({ error: "duplicate_member_email", index: dup + 1 }, 400);
       const groups = list.map((m) => (typeof m.group === "string" && m.group.trim() ? m.group.trim().slice(0, 50) : null));
-      const { results: known } = await db.prepare("SELECT staff_code, label FROM members WHERE staff_code IN (SELECT value FROM json_each(?))")
-        .bind(JSON.stringify(list.map((m) => m.staffCode))).all<{ staff_code: string; label: string }>();
+      const { results: known } = await db.prepare("SELECT staff_code, label, active FROM members WHERE staff_code IN (SELECT value FROM json_each(?))")
+        .bind(JSON.stringify(list.map((m) => m.staffCode))).all<{ staff_code: string; label: string; active: number }>();
       const knownBy = new Map(known.map((k) => [k.staff_code, k.label]));
       const mode = body?.mode;
       if (mode === "create" && known.length) return json({ error: "staff_code_taken", code: known[0].staff_code, name: known[0].label }, 409);
       if (mode === "update" && list.some((m) => !knownBy.has(m.staffCode))) return json({ error: "member_not_found" }, 404);
       if (body?.preview === true) {
         return json({
-          added: list.filter((m) => !knownBy.has(m.staffCode)).length, updated: known.length,
+          added: list.filter((m) => !knownBy.has(m.staffCode)).length, updated: known.length, inactive: known.filter((k) => !k.active).length,
           renamed: list.filter((m) => knownBy.has(m.staffCode) && knownBy.get(m.staffCode) !== m.label)
             .map((m) => ({ staffCode: m.staffCode, from: knownBy.get(m.staffCode), to: m.label })),
         });
@@ -119,10 +121,12 @@ export async function handleAdmin(
       // A plain INSERT when creating: if another admin takes the code in between, it fails instead of overwriting.
       const upsert = mode === "create" ? "" : `ON CONFLICT (staff_code) DO UPDATE SET label = excluded.label, ${mode === "update"
         ? "grp = excluded.grp, email = excluded.email"
-        : "grp = COALESCE(excluded.grp, members.grp), email = COALESCE(excluded.email, members.email), active = excluded.active"}`;
+        : "grp = COALESCE(excluded.grp, members.grp), email = COALESCE(excluded.email, members.email)"}`;
+      // A file never brings a deactivated member back by itself; only an explicit `active` does.
+      const setActive = (m: { active?: unknown }) => (upsert && mode !== "update" && typeof m.active === "boolean" ? ", active = excluded.active" : "");
       try {
         await db.batch([
-          ...list.map((m, i) => db.prepare(`INSERT INTO members (staff_code, label, grp, email, active, created_at) VALUES (?, ?, ?, ?, ?, ?) ${upsert}`)
+          ...list.map((m, i) => db.prepare(`INSERT INTO members (staff_code, label, grp, email, active, created_at) VALUES (?, ?, ?, ?, ?, ?) ${upsert}${setActive(m)}`)
             .bind(m.staffCode, m.label, groups[i], emails[i], m.active === false ? 0 : 1, now)),
           audit(now, "members_upserted", { count: list.length, mode: mode ?? "import", ...(list.length === 1 ? { staffCode: list[0].staffCode } : {}) }),
         ]);
@@ -136,9 +140,30 @@ export async function handleAdmin(
     case "POST /admin/api/members/:id/unlink": {
       await db.batch([
         db.prepare("UPDATE members SET line_user_id = NULL, linked_at = NULL WHERE id = ?").bind(id),
+        // Messages waiting for a retry are pinned to the old LINE account; unpin them.
+        db.prepare("UPDATE outbox SET target_user_id = NULL, payload = NULL, retry_key = NULL, updated_at = ? WHERE member_id = ? AND channel = 'line' AND status IN ('QUEUED', 'RETRY_WAIT')").bind(now, id),
         audit(now, "member_unlinked", { memberId: id }),
       ]);
       return json({ ok: true });
+    }
+
+    case "POST /admin/api/members/:id/deactivate": {
+      // The person keeps their history but can no longer sign in, check in or be given duties. Upcoming duties are cancelled
+      // here, because nobody could check in for them and they would all end as "missed".
+      if (!(await db.prepare("SELECT 1 FROM members WHERE id = ?").bind(id).first())) return json({ error: "member_not_found" }, 404);
+      const [, cancelled] = await db.batch([
+        db.prepare("UPDATE members SET active = 0 WHERE id = ?").bind(id),
+        db.prepare("UPDATE duties SET status = 'CANCELLED', updated_at = ?1 WHERE member_id = ?2 AND status = 'PENDING' AND end_at > ?1").bind(now, id),
+        audit(now, "member_deactivated", { memberId: id }),
+      ]);
+      return json({ ok: true, cancelled: cancelled.meta.changes });
+    }
+    case "POST /admin/api/members/:id/activate": {
+      const [upd] = await db.batch([
+        db.prepare("UPDATE members SET active = 1 WHERE id = ?").bind(id),
+        audit(now, "member_activated", { memberId: id }),
+      ]);
+      return upd.meta.changes ? json({ ok: true }) : json({ error: "member_not_found" }, 404);
     }
 
     /* ----------------------------------------------------------- locations */
