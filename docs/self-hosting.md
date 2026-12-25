@@ -222,7 +222,7 @@ Database migrations run automatically at start.
 curl https://duty.example.ac.th/healthz          # {"ok":true}
 ```
 
-The dashboard warns if the scheduler has not run in the last 3 minutes. If it does, check the app logs.
+The Dashboard and Management pages warn if the scheduler has not run in the last 3 minutes. If it does, check the app logs.
 
 ## Moving from Cloudflare Workers
 

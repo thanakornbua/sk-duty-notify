@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="th">
+<head>
+<title>SK Duty</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="/theme.js"></script>
+<link rel="icon" type="image/svg+xml" href="/brand/logo.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="/brand/logo-32.png">
+<link rel="apple-touch-icon" href="/brand/logo-180.png">
+<link rel="stylesheet" href="/vendor/carbon-styles.min.css">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<main class="page">
+  <h1 class="h1" data-i18n="dash.title"></h1>
+  <div class="row row--fields" id="controls"></div>
+  <div id="notice" style="margin-top:1rem"></div>
+  <div id="alerts" style="margin-top:1rem"></div>
+  <div class="kpis" id="kpis" style="margin-top:1rem"></div>
+  <h2 class="h2" data-i18n="dash.duties"></h2>
+  <p class="helper" style="margin-bottom:.5rem" data-i18n="dash.pushNote"></p>
+  <div id="duties"></div>
+  <h2 class="h2" data-i18n="dash.anomalies"></h2>
+  <p class="helper" style="margin-bottom:.5rem" data-i18n="dash.anomaliesNote"></p>
+  <div id="anomalies"></div>
+  <h2 class="h2" data-i18n="dash.attempts"></h2>
+  <div id="attempts"></div>
+  <h2 class="h2" data-i18n="dash.export"></h2>
+  <div class="row row--fields" id="export"></div>
+</main>
+<script type="module">
+import { api, bangkokToday, button, dataTable, el, face, hhmm, modal, notification, radioGroup, shell, tag, textInput } from "/admin-common.js";
+import { dateLong, errText, has, label, t } from "/i18n.js";
+
+await shell("/management");
+document.title = t("dash.title");
+const $ = (id) => document.getElementById(id);
+const today = bangkokToday();
+const date = textInput({ id: "date", label: t("dash.date"), type: "date", value: today });
+$("controls").append(date, button(t("act.refresh"), { kind: "tertiary", size: "md", onclick: load }), el("span", { id: "stamp", class: "helper" }));
+date.input.addEventListener("change", load);
+
+const from = textInput({ id: "from", label: t("dash.from"), type: "date", value: today });
+const to = textInput({ id: "to", label: t("dash.to"), type: "date", value: today });
+$("export").append(from, to, button(t("dash.download"), { kind: "tertiary", size: "md", onclick: exportCsv }));
+
+const PUSH_COLOR = { QUEUED: "gray", LEASED: "blue", RETRY_WAIT: "warm-gray", API_ACCEPTED: "green", FAILED: "red", SUPPRESSED: "cool-gray", CANCELLED: "cool-gray" };
+const resultText = (a) => label("result", a.result) + (a.reason ? ` · ${label("reason", a.reason)}` : "");
+
+const member = (d) => el("div", { class: "with-face" }, face(d), memberStatus(d));
+
+function memberStatus(d) {
+  if (d.status === "CHECKED_IN") {
+    return el("div", {}, tag(t("liff.checkedIn", { time: hhmm(d.checkedInAt) }), d.late ? "magenta" : "green"),
+      d.source === "override" ? el("span", { class: "helper" }, t("status.override", { note: d.overrideNote })) : null);
+  }
+  return d.status === "MISSED" ? tag(t("status.missed"), "red") : tag(t("status.pending"), "gray");
+}
+
+/** "deadline_passed: timeout" -> plain words; the raw text stays in the tooltip for support. */
+const failText = (error) => { const k = `fail.${String(error).split(":")[0]}`; return t(has(k) ? k : "fail.other"); };
+
+function pushes(p) {
+  // LINE pushes, the email receipt (CONFIRM), and email copies of the other messages when email notices are on.
+  const rows = [...["REMINDER", "PROMPT", "MISSED", "CONFIRM"].map((k) => [k, p[k], k === "CONFIRM"]),
+    ...["REMINDER", "PROMPT", "MISSED"].map((k) => [k, p.email?.[k], true])];
+  return el("div", {}, rows.map(([k, x, email]) => {
+    if (!x) return null;
+    return el("div", { title: x.error ?? "" }, el("span", { class: "helper" }, `${t("kind." + k)}${email ? ` · ${t("dash.email")}` : ""} `),
+      tag(email && x.status === "API_ACCEPTED" ? t("push.emailed") : label("push", x.status), PUSH_COLOR[x.status] ?? "gray"),
+      x.status === "FAILED" && x.error ? el("span", { class: "helper" }, failText(x.error)) : null);
+  }));
+}
+
+function attempt(d) {
+  const a = d.lastAttempt;
+  if (!a) return el("span", { class: "helper" }, t("dash.noAttempt"));
+  return el("div", {}, tag(resultText(a), a.result === "ok" ? "green" : "red"),
+    el("span", { class: "helper" }, t("dash.attemptMeta", { time: hhmm(a.at), dist: a.distanceM ?? "?", acc: a.accuracyM ?? "?", n: d.attempts })));
+}
+
+/* Phones only: the last try and the messages, folded away. Rows are redrawn every 30 s, so remember which are open. */
+const opened = new Set();
+function more(d) {
+  const box = el("details", { class: "chart-table", open: opened.has(d.id) }, el("summary", {}, t("dash.more")),
+    el("p", { class: "helper" }, t("col.lastAttempt")), attempt(d), el("p", { class: "helper" }, t("col.push")), pushes(d.push));
+  box.addEventListener("toggle", () => opened[box.open ? "add" : "delete"](d.id));
+  return box;
+}
+
+async function load() {
+  const r = await api("GET", `/admin/api/today?date=${date.input.value}`);
+  if (!r.ok) { $("alerts").replaceChildren(notification("error", errText(r.data))); return; }
+  const x = r.data;
+  $("stamp").textContent = t("dash.updated", { time: hhmm(x.serverNow) });
+  $("alerts").replaceChildren(
+    ...(x.rosterKnown ? [] : [notification("warning", t("dash.noRoster.title", { date: dateLong(x.date) }), t("dash.noRoster.body"))]),
+    ...x.alerts.filter((a) => !(a.code === "roster_unknown_today" && x.date === today)).map((a) =>
+      notification(a.level === "high" ? "error" : "warning", t("alert." + a.code, a.params ?? {}))));
+  const c = x.counts;
+  $("kpis").replaceChildren(...[["kpi.total", c.total], ["kpi.checkedIn", c.checkedIn], ["kpi.late", c.late], ["kpi.pending", c.pending], ["kpi.missed", c.missed], ["kpi.rejected", c.rejectedAttempts]]
+    .map(([k, v]) => el("div", { class: "cds--tile" }, el("span", { class: "helper" }, t(k)), el("span", { class: "kpi" }, String(v)))));
+  $("duties").replaceChildren(dataTable({
+    columns: [t("col.member"), t("col.shift"), t("col.memberStatus"), t("col.lastAttempt"), t("col.push"), "", ""],
+    phone: "duties",
+    rows: x.duties.map((d) => [
+      el("div", {}, el("div", {}, d.label), el("span", { class: "helper mono" }, d.staffCode), d.linked ? null : tag(t("dash.notLinked"), "warm-gray")),
+      el("div", { class: "nowrap" }, el("div", {}, `${d.shiftName} ${hhmm(d.startAt)}–${hhmm(d.endAt)}`), el("span", { class: "helper" }, d.location)),
+      member(d), attempt(d), pushes(d.push),
+      d.status === "PENDING" || d.status === "MISSED" ? button(t("dash.override"), { kind: "ghost", size: "sm", onclick: () => override(d) }) : "",
+      more(d),
+    ]),
+    empty: t("dash.noDuties"),
+  }));
+  $("anomalies").replaceChildren(x.anomalies.length
+    ? dataTable({ columns: [t("col.kind"), t("col.detail"), t("col.memberIds")], rows: x.anomalies.map((a) => [tag(label("anomaly", a.kind), "purple"), has(`anomalyHelp.${a.kind}`) ? t(`anomalyHelp.${a.kind}`, a.params) : a.detail, a.members.map((m) => `${m.label} (${m.staffCode})`).join(", ")]) })
+    : el("p", { class: "body secondary" }, t("common.none")));
+  // Runs every 30 s: attempts someone has opened stay open and are only refreshed.
+  if (attemptsOpen) attempts();
+  else $("attempts").replaceChildren(button(t("dash.showAttempts"), { kind: "tertiary", size: "sm", onclick: attempts }));
+}
+let attemptsOpen = false;
+
+async function override(d) {
+  const note = el("textarea", { class: "cds--text-area", id: "note", rows: 3, placeholder: t("override.placeholder") });
+  // Nothing picked in advance: a duty already marked missed must not become "on time" by default.
+  const when = radioGroup({ id: "when", label: t("override.when"), options: [["onTime", t("override.onTime")], ["late", t("override.late")]] });
+  const ok = await modal({
+    label: `${d.staffCode} · ${d.shiftName}`, title: t("override.title"), primary: t("override.submit"),
+    body: el("div", { class: "stack" },
+      el("p", { class: "body" }, el("strong", {}, t("override.duty", { name: d.label, start: hhmm(d.startAt), status: t(d.status === "MISSED" ? "status.missed" : "status.pending") }))),
+      el("p", { class: "body" }, t("override.body")),
+      when,
+      el("div", { class: "cds--form-item" }, el("label", { class: "cds--label", for: "note" }, t("override.reason")), el("div", { class: "cds--text-area__wrapper" }, note))),
+    validate: () => (!when.value() ? t("override.needWhen") : note.value.trim().length < 3 ? t("override.needNote") : null),
+  });
+  if (!ok) return;
+  const r = await api("POST", `/admin/api/duties/${d.id}/override`, { note: note.value.trim(), late: when.value() === "late" });
+  $("notice").replaceChildren(r.ok ? "" : notification("error", t("override.failed"), errText(r.data)));
+  load();
+}
+
+async function attempts() {
+  const r = await api("GET", `/admin/api/checkins?date=${date.input.value}`);
+  if (!r.ok) return;
+  attemptsOpen = true;
+  $("attempts").replaceChildren(dataTable({
+    description: t("dash.attemptsNote"),
+    columns: [t("col.time"), t("col.staff"), t("col.result"), t("col.lat"), t("col.lng"), t("col.accuracy"), t("col.distance")],
+    rows: r.data.attempts.map((a) => [hhmm(a.submitted_at), a.staff_code ?? t("dash.unknownStaff"),
+      tag(resultText(a), a.result === "ok" ? "green" : "red"), a.lat ?? t("dash.deleted"), a.lng ?? "", a.accuracy_m ?? "", a.distance_m ?? ""]),
+    empty: t("dash.noAttempts"),
+  }));
+}
+
+async function exportCsv() {
+  const r = await api("GET", `/admin/api/export.csv?from=${from.input.value}&to=${to.input.value}`);
+  $("notice").replaceChildren();
+  if (!r.ok) { $("notice").replaceChildren(notification("error", errText(r.data))); return; }
+  const a = el("a", { href: URL.createObjectURL(r.data), download: `checkins-${from.input.value}_${to.input.value}.csv` });
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+load();
+setInterval(load, 30000);
+</script>
+</body>
+</html>

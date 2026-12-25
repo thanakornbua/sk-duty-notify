@@ -12,7 +12,8 @@ Duty-roster reminders on **LINE** and **email**, with **GPS-verified check-in**.
   a one-time nonce, GPS accuracy, and a multi-point geofence. Every attempt is stored, and suspicious patterns are
   flagged for review.
 - Members **link their LINE account by signing in with their school Google account**. Admins sign in with Google too.
-- **Admin web UI** (IBM Carbon Design System, Thai/English): duty dashboard, a **Members** page (members only:
+- **Admin web UI** (IBM Carbon Design System, Thai/English): a **Dashboard** (attendance figures and
+  graphs for the team and each member), a **Management** page (the day's duties), a **Members** page (members only:
   add, bulk import, sign-up flyer) and a separate **Duty sheet** (duties only: tick grid or CSV/Excel import),
   geofence map editor, overrides, CSV export, email settings with a test button.
 

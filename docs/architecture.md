@@ -147,7 +147,7 @@ scripts/         create-admin.mjs, perf.mjs
 - **Quiet hours** (21:00–06:00): jobs wait until 06:00. If that is already past the deadline, the row becomes `SUPPRESSED too_late_to_send` (or `FAILED deadline_passed` if it was waiting). CONFIRM ignores quiet hours, because it answers the member's own action.
 - **CONFIRM fast path:** the row is inserted in the same transaction as the check-in and sent immediately via `ctx.waitUntil`; the scheduler retries it if that send fails.
 - **Accepted ≠ acted:** "LINE API accepted" is stored separately from member actions; no state is called "delivered".
-- **Heartbeat:** each run updates `scheduler_heartbeat`; the dashboard alerts if it is older than 3 min.
+- **Heartbeat:** each run updates `scheduler_heartbeat`; the Dashboard and Management pages alert if it is older than 3 min.
 
 ### 6.2 Check-in verification pipeline
 

@@ -31,7 +31,7 @@ export async function api(method, path, body) {
   return { ok: res.ok, status: res.status, data };
 }
 
-const NAV = [["/dashboard", "nav.dashboard"], ["/sheet", "nav.sheet"], ["/admin", "nav.members"], ["/locations", "nav.locations"],
+const NAV = [["/dashboard", "nav.dashboard"], ["/management", "nav.management"], ["/sheet", "nav.sheet"], ["/admin", "nav.members"], ["/locations", "nav.locations"],
   ["/settings", "nav.settings"], ["/accounts", "nav.accounts"]];
 
 /** ไทย / English switch (per browser). */
@@ -138,10 +138,13 @@ const TIMING = { happy: "liff.done.onTime", meh: "liff.done.late", angry: "liff.
 export const face = (d, size = 28) => (d.mood
   ? el("img", { src: `/faces/${d.mood}.svg`, width: size, height: size, alt: d.status === "MISSED" ? "" : t(TIMING[d.mood]), class: "face" }) : null);
 
-/** Carbon data table. rows: arrays of cell content. */
-export function dataTable({ title, description, columns, rows, empty = t("common.none"), toolbar }) {
+/** Carbon data table. rows: arrays of cell content. phone: "people" | "duties" | "history" = a card per row on phones (app.css, .table-cards);
+ * the roles keep it a table for screen readers there. onRow(i): the whole row can be pressed (the row still needs a real button). */
+export function dataTable({ title, description, columns, rows, empty = t("common.none"), toolbar, phone, onRow }) {
+  const role = (name) => (phone ? { role: name } : {});
   const body = rows.length
-    ? rows.map((r) => el("tr", {}, r.map((c) => el("td", {}, c))))
+    ? rows.map((r, i) => el("tr", { ...role("row"), ...(onRow ? { class: "row-press", onclick: () => onRow(i) } : {}) },
+      r.map((c, j) => el("td", { ...role("cell"), ...(phone ? { "data-label": columns[j] } : {}) }, c))))
     : [el("tr", {}, el("td", { colspan: columns.length, class: "secondary" }, empty))];
   return el("div", { class: "cds--data-table-container" },
     title ? el("div", { class: "cds--data-table-header" },
@@ -149,9 +152,9 @@ export function dataTable({ title, description, columns, rows, empty = t("common
       description ? el("p", { class: "cds--data-table-header__description" }, description) : null) : null,
     toolbar ? el("section", { class: "cds--table-toolbar" }, el("div", { class: "cds--toolbar-content" }, toolbar)) : null,
     el("div", { class: "cds--data-table-content table-scroll" },
-      el("table", { class: "cds--data-table cds--data-table--sm" },
-        el("thead", {}, el("tr", {}, columns.map((c) => el("th", {}, el("div", { class: "cds--table-header-label" }, c))))),
-        el("tbody", {}, body))));
+      el("table", { class: `cds--data-table cds--data-table--sm${phone ? ` table-cards table-cards--${phone}` : ""}`, ...role("table") },
+        el("thead", role("rowgroup"), el("tr", role("row"), columns.map((c) => el("th", { scope: "col", ...role("columnheader") }, el("div", { class: "cds--table-header-label" }, c))))),
+        el("tbody", role("rowgroup"), body))));
 }
 
 /** Carbon modal. Resolves true on the primary button, false on cancel / Escape. `validate` may be async; a returned text keeps it open.

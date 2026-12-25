@@ -13,147 +13,232 @@
 </head>
 <body>
 <main class="page">
-  <h1 class="h1" data-i18n="dash.title"></h1>
-  <div class="row row--fields" id="controls"></div>
+  <p id="back" class="back" hidden></p>
+  <h1 class="h1" id="title" data-i18n="mg.title"></h1>
+  <p class="body secondary" id="intro" data-i18n="mg.intro" style="margin-bottom:1.5rem"></p>
+  <div id="alerts"></div>
+  <div id="tools">
+    <section id="lookup" class="lookup"></section>
+    <div class="row row--fields" id="filters"></div>
+  </div>
   <div id="notice" style="margin-top:1rem"></div>
-  <div id="alerts" style="margin-top:1rem"></div>
-  <div class="kpis" id="kpis" style="margin-top:1rem"></div>
-  <h2 class="h2" data-i18n="dash.duties"></h2>
-  <p class="helper" style="margin-bottom:.5rem" data-i18n="dash.pushNote"></p>
-  <div id="duties"></div>
-  <h2 class="h2" data-i18n="dash.anomalies"></h2>
-  <p class="helper" style="margin-bottom:.5rem" data-i18n="dash.anomaliesNote"></p>
-  <div id="anomalies"></div>
-  <h2 class="h2" data-i18n="dash.attempts"></h2>
-  <div id="attempts"></div>
-  <h2 class="h2" data-i18n="dash.export"></h2>
-  <div class="row row--fields" id="export"></div>
+  <div id="out"></div>
 </main>
 <script type="module">
-import { api, bangkokToday, button, dataTable, el, face, hhmm, modal, notification, radioGroup, shell, tag, textInput } from "/admin-common.js";
-import { dateLong, errText, has, label, t } from "/i18n.js";
+import { api, bangkokToday, button, dataTable, el, face, hhmm, notification, select, shell, tag, textInput } from "/admin-common.js";
+import { dots, legend, meters, stackedColumns } from "/charts.js";
+import { dateLong, dayShort, errText, lang, t } from "/i18n.js";
 
 await shell("/dashboard");
-document.title = t("dash.title");
+document.title = t("mg.title");
 const $ = (id) => document.getElementById(id);
-const today = bangkokToday();
-const date = textInput({ id: "date", label: t("dash.date"), type: "date", value: today });
-$("controls").append(date, button(t("act.refresh"), { kind: "tertiary", size: "md", onclick: load }), el("span", { id: "stamp", class: "helper" }));
-date.input.addEventListener("change", load);
+const SERIES = [{ name: t("mg.onTimeRate"), color: "--chart-ok" }, { name: t("mg.late"), color: "--chart-late" }, { name: t("mg.missed"), color: "--chart-missed" }];
 
-const from = textInput({ id: "from", label: t("dash.from"), type: "date", value: today });
-const to = textInput({ id: "to", label: t("dash.to"), type: "date", value: today });
-$("export").append(from, to, button(t("dash.download"), { kind: "tertiary", size: "md", onclick: exportCsv }));
+/* ---------- figures: always over finished duties (checked in + missed) */
+const finished = (c) => c.checkedIn + c.missed, onTime = (c) => c.checkedIn - c.late;
+const pct = (n, of) => (of ? Math.round((n / of) * 100) : null);
+const rate = (c) => pct(c.checkedIn, finished(c));
+const show = (p) => (p === null ? t("mg.noData") : `${p}%`);
 
-const PUSH_COLOR = { QUEUED: "gray", LEASED: "blue", RETRY_WAIT: "warm-gray", API_ACCEPTED: "green", FAILED: "red", SUPPRESSED: "cool-gray", CANCELLED: "cool-gray" };
-const resultText = (a) => label("result", a.result) + (a.reason ? ` · ${label("reason", a.reason)}` : "");
+/* ---------- dates */
+const utc = (d) => new Date(`${d}T00:00:00Z`), iso = (d) => d.toISOString().slice(0, 10);
+const plus = (d, n) => { const x = utc(d); x.setUTCDate(x.getUTCDate() + n); return iso(x); };
+const fmt = (d, o) => new Intl.DateTimeFormat(lang() === "th" ? "th-TH" : "en-GB", { timeZone: "UTC", ...o }).format(utc(d));
+const dayMonth = (d) => fmt(d, { day: "numeric", month: "short" });
 
-const member = (d) => el("div", { class: "with-face" }, face(d), memberStatus(d));
+/* ---------- filters, kept in the address so a view can be bookmarked and Back works */
+const params = new URLSearchParams(location.search);
+const today = bangkokToday(), PRESETS = ["7", "30", "90", "365"];
+const state = { days: params.get("from") ? "custom" : PRESETS.includes(params.get("days")) ? params.get("days") : "30",
+  from: params.get("from") ?? plus(today, -29), to: params.get("to") ?? today, group: params.get("group") ?? "", member: params.get("member") };
+const range = () => (state.days === "custom" ? [state.from, state.to] : [plus(today, 1 - Number(state.days)), today]);
 
-function memberStatus(d) {
-  if (d.status === "CHECKED_IN") {
-    return el("div", {}, tag(t("liff.checkedIn", { time: hhmm(d.checkedInAt) }), d.late ? "magenta" : "green"),
-      d.source === "override" ? el("span", { class: "helper" }, t("status.override", { note: d.overrideNote })) : null);
-  }
-  return d.status === "MISSED" ? tag(t("status.missed"), "red") : tag(t("status.pending"), "gray");
+const period = select({ id: "period", label: t("mg.period"), value: state.days, options: [...PRESETS.map((d) => [d, t(`mg.p${d}`)]), ["custom", t("mg.custom")]] });
+const from = textInput({ id: "from", label: t("dash.from"), type: "date", value: state.from }), to = textInput({ id: "to", label: t("dash.to"), type: "date", value: state.to });
+const group = select({ id: "group", label: t("mg.group"), value: "", options: [["", t("mg.allGroups")]] });
+$("filters").append(period, from, to, group);
+
+/* Look up a person: every word typed must appear in the name, ID number (staff code) or group, in any order. */
+const find = textInput({ id: "find", label: t("mg.find"), type: "search", helper: t("mg.findHelp"), autocomplete: "off", spellcheck: "false" });
+$("lookup").append(find, el("p", { class: "helper", id: "findCount", role: "status" }), el("ul", { class: "people", id: "people" }));
+const MAX_SHOWN = 8;
+let people = [], showAll = false;
+api("GET", "/admin/api/members").then((r) => { if (r.ok) { people = r.data.members; search(); } });
+const matches = () => {
+  const words = find.input.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  return words.length ? people.filter((m) => { const s = [m.staff_code, m.label, m.grp].join(" ").toLowerCase(); return words.every((w) => s.includes(w)); })
+    .sort((a, b) => b.active - a.active) : null;
+};
+function search() {
+  const found = matches(), shown = found?.slice(0, showAll ? found.length : MAX_SHOWN) ?? [];
+  $("findCount").textContent = !found ? "" : found.length ? t("mg.findCount", { n: found.length }) : t("mg.findNone");
+  $("people").replaceChildren(...shown.map((m) => el("li", {}, el("button", { type: "button", class: "people__item", onclick: () => choose(m) },
+    el("span", { class: "people__name" }, m.label), el("span", { class: "helper" }, [m.staff_code, m.grp].filter(Boolean).join(" · ")), m.active ? null : tag(t("members.inactive"), "red")))),
+    ...(found && found.length > shown.length ? [el("li", {}, button(t("mg.findAll", { n: found.length }), { kind: "ghost", size: "sm", onclick: () => { showAll = true; search(); find.input.focus(); } }))] : []));
 }
+const choose = (m) => { find.input.value = ""; showAll = false; search(); open(m.id); };
+find.input.addEventListener("input", () => { showAll = false; search(); });
+find.input.addEventListener("keydown", (e) => { const found = matches(); if (e.key === "Enter" && found?.length === 1) choose(found[0]); });
+period.input.addEventListener("change", () => {
+  if (period.input.value === "custom") { [state.from, state.to] = range(); from.input.value = state.from; to.input.value = state.to; }
+  state.days = period.input.value; go();
+});
+for (const f of [from, to]) f.input.addEventListener("change", () => { if (from.input.value && to.input.value) { state.from = from.input.value; state.to = to.input.value; go(); } });
+group.input.addEventListener("change", () => { state.group = group.input.value; go(); });
 
-/** "deadline_passed: timeout" -> plain words; the raw text stays in the tooltip for support. */
-const failText = (error) => { const k = `fail.${String(error).split(":")[0]}`; return t(has(k) ? k : "fail.other"); };
-
-function pushes(p) {
-  // LINE pushes, the email receipt (CONFIRM), and email copies of the other messages when email notices are on.
-  const rows = [...["REMINDER", "PROMPT", "MISSED", "CONFIRM"].map((k) => [k, p[k], k === "CONFIRM"]),
-    ...["REMINDER", "PROMPT", "MISSED"].map((k) => [k, p.email?.[k], true])];
-  return el("div", {}, rows.map(([k, x, email]) => {
-    if (!x) return null;
-    return el("div", { title: x.error ?? "" }, el("span", { class: "helper" }, `${t("kind." + k)}${email ? ` · ${t("dash.email")}` : ""} `),
-      tag(email && x.status === "API_ACCEPTED" ? t("push.emailed") : label("push", x.status), PUSH_COLOR[x.status] ?? "gray"),
-      x.status === "FAILED" && x.error ? el("span", { class: "helper" }, failText(x.error)) : null);
-  }));
+function go(push = false) {
+  const q = new URLSearchParams();
+  if (state.days === "custom") { q.set("from", state.from); q.set("to", state.to); } else if (state.days !== "30") q.set("days", state.days);
+  if (state.group) q.set("group", state.group);
+  if (state.member) q.set("member", state.member);
+  history[push ? "pushState" : "replaceState"](null, "", location.pathname + (q.size ? `?${q}` : ""));
+  return load();
 }
+const open = (id) => { state.member = id === null ? null : String(id); go(true).then(() => { scrollTo(0, 0); $("title").focus(); }); };
+$("title").tabIndex = -1;
+$("title").style.outline = "none";
+addEventListener("popstate", () => location.reload());
 
-function attempt(d) {
-  const a = d.lastAttempt;
-  if (!a) return el("span", { class: "helper" }, t("dash.noAttempt"));
-  return el("div", {}, tag(resultText(a), a.result === "ok" ? "green" : "red"),
-    el("span", { class: "helper" }, t("dash.attemptMeta", { time: hhmm(a.at), dist: a.distanceM ?? "?", acc: a.accuracyM ?? "?", n: d.attempts })));
-}
-
+let turn = 0;
 async function load() {
-  const r = await api("GET", `/admin/api/today?date=${date.input.value}`);
-  if (!r.ok) { $("alerts").replaceChildren(notification("error", errText(r.data))); return; }
-  const x = r.data;
-  $("stamp").textContent = t("dash.updated", { time: hhmm(x.serverNow) });
-  $("alerts").replaceChildren(
-    ...(x.rosterKnown ? [] : [notification("warning", t("dash.noRoster.title", { date: dateLong(x.date) }), t("dash.noRoster.body"))]),
-    ...x.alerts.filter((a) => !(a.code === "roster_unknown_today" && x.date === today)).map((a) =>
-      notification(a.level === "high" ? "error" : "warning", t("alert." + a.code, a.params ?? {}))));
-  const c = x.counts;
-  $("kpis").replaceChildren(...[["kpi.total", c.total], ["kpi.checkedIn", c.checkedIn], ["kpi.late", c.late], ["kpi.pending", c.pending], ["kpi.missed", c.missed], ["kpi.rejected", c.rejectedAttempts]]
-    .map(([k, v]) => el("div", { class: "cds--tile" }, el("span", { class: "helper" }, t(k)), el("span", { class: "kpi" }, String(v)))));
-  $("duties").replaceChildren(dataTable({
-    columns: [t("col.member"), t("col.shift"), t("col.memberStatus"), t("col.lastAttempt"), t("col.push"), ""],
-    rows: x.duties.map((d) => [
-      el("div", {}, el("div", {}, d.label), el("span", { class: "helper mono" }, d.staffCode), d.linked ? null : tag(t("dash.notLinked"), "warm-gray")),
-      el("div", { class: "nowrap" }, el("div", {}, `${d.shift} ${hhmm(d.startAt)}–${hhmm(d.endAt)}`), el("span", { class: "helper" }, d.location)),
-      member(d), attempt(d), pushes(d.push),
-      d.status === "PENDING" || d.status === "MISSED" ? button(t("dash.override"), { kind: "ghost", size: "sm", onclick: () => override(d) }) : "",
-    ]),
-    empty: t("dash.noDuties"),
-  }));
-  $("anomalies").replaceChildren(x.anomalies.length
-    ? dataTable({ columns: [t("col.kind"), t("col.detail"), t("col.memberIds")], rows: x.anomalies.map((a) => [tag(label("anomaly", a.kind), "purple"), has(`anomalyHelp.${a.kind}`) ? t(`anomalyHelp.${a.kind}`, a.params) : a.detail, a.members.map((m) => `${m.label} (${m.staffCode})`).join(", ")]) })
-    : el("p", { class: "body secondary" }, t("common.none")));
-  // Runs every 30 s: attempts someone has opened stay open and are only refreshed.
-  if (attemptsOpen) attempts();
-  else $("attempts").replaceChildren(button(t("dash.showAttempts"), { kind: "tertiary", size: "sm", onclick: attempts }));
-}
-let attemptsOpen = false;
-
-async function override(d) {
-  const note = el("textarea", { class: "cds--text-area", id: "note", rows: 3, placeholder: t("override.placeholder") });
-  // Nothing picked in advance: a duty already marked missed must not become "on time" by default.
-  const when = radioGroup({ id: "when", label: t("override.when"), options: [["onTime", t("override.onTime")], ["late", t("override.late")]] });
-  const ok = await modal({
-    label: `${d.staffCode} · ${d.shift}`, title: t("override.title"), primary: t("override.submit"),
-    body: el("div", { class: "stack" },
-      el("p", { class: "body" }, el("strong", {}, t("override.duty", { name: d.label, start: hhmm(d.startAt), status: t(d.status === "MISSED" ? "status.missed" : "status.pending") }))),
-      el("p", { class: "body" }, t("override.body")),
-      when,
-      el("div", { class: "cds--form-item" }, el("label", { class: "cds--label", for: "note" }, t("override.reason")), el("div", { class: "cds--text-area__wrapper" }, note))),
-    validate: () => (!when.value() ? t("override.needWhen") : note.value.trim().length < 3 ? t("override.needNote") : null),
-  });
-  if (!ok) return;
-  const r = await api("POST", `/admin/api/duties/${d.id}/override`, { note: note.value.trim(), late: when.value() === "late" });
-  $("notice").replaceChildren(r.ok ? "" : notification("error", t("override.failed"), errText(r.data)));
-  load();
+  const mine = ++turn, [a, b] = range();
+  from.hidden = to.hidden = state.days !== "custom";
+  group.hidden = $("intro").hidden = !!state.member;
+  $("back").hidden = !state.member;
+  $("back").replaceChildren(button(`← ${state.group || t("mg.allGroups")}`, { kind: "ghost", size: "md", onclick: () => open(null) }));
+  $("tools").className = state.member ? "tools--member" : "";
+  $("out").classList.add("is-loading");
+  const q = `from=${a}&to=${b}`;
+  const r = await api("GET", state.member ? `/admin/api/members/${Number(state.member)}/records?${q}` : `/admin/api/stats?${q}${state.group ? `&group=${encodeURIComponent(state.group)}` : ""}`);
+  if (mine !== turn) return; // a newer choice is already loading
+  $("out").classList.remove("is-loading");
+  $("notice").replaceChildren(r.ok ? "" : notification("error", errText(r.data)));
+  if (!r.ok) { $("title").textContent = document.title = t("mg.title"); $("out").replaceChildren(); return; }
+  if (state.member) memberView(r.data); else teamView(r.data);
 }
 
-async function attempts() {
-  const r = await api("GET", `/admin/api/checkins?date=${date.input.value}`);
-  if (!r.ok) return;
-  attemptsOpen = true;
-  $("attempts").replaceChildren(dataTable({
-    description: t("dash.attemptsNote"),
-    columns: [t("col.time"), t("col.staff"), t("col.result"), t("col.lat"), t("col.lng"), t("col.accuracy"), t("col.distance")],
-    rows: r.data.attempts.map((a) => [hhmm(a.submitted_at), a.staff_code ?? t("dash.unknownStaff"),
-      tag(resultText(a), a.result === "ok" ? "green" : "red"), a.lat ?? t("dash.deleted"), a.lng ?? "", a.accuracy_m ?? "", a.distance_m ?? ""]),
-    empty: t("dash.noAttempts"),
-  }));
+/* ---------- shared blocks */
+const tile = (label, value, ...notes) => el("div", { class: "cds--tile" }, el("span", { class: "helper" }, label), el("span", { class: "kpi" }, value),
+  notes.filter(Boolean).map((n) => el("div", { class: "helper" }, n)));
+const card = (title, help, ...kids) => el("section", { class: "card" }, el("h2", { class: "h3" }, title), el("p", { class: "helper" }, help), ...kids);
+const asTable = (table) => el("details", { class: "chart-table" }, el("summary", {}, t("mg.asTable")), dataTable(table));
+const empty = () => el("p", { class: "body secondary" }, t("mg.empty"));
+
+/** Change against the period before: points for rates, a plain difference for counts. */
+const points = (a, b) => (a === null || b === null ? null : a === b ? t("mg.same") : t(a > b ? "mg.up" : "mg.down", { n: Math.abs(a - b) }));
+const diff = (a, b) => (a === b ? t("mg.same") : t(a > b ? "mg.more" : "mg.fewer", { n: Math.abs(a - b) }));
+
+const how = (n) => el("details", { class: "how" }, el("summary", {}, t("mg.howTitle")), el("p", { class: "helper" }, [t("mg.how"), n ? t("mg.howAdmin", { n }) : ""].join(" ")));
+
+function tiles(c, prev) {
+  const f = finished(c), p = prev && finished(prev) ? prev : null;
+  return el("div", { class: "kpis kpis--five" },
+    tile(t("mg.attendance"), show(rate(c)), t("mg.ofFinished", { n: c.checkedIn, total: f }), p && points(rate(c), rate(p))),
+    tile(t("mg.onTimeRate"), show(pct(onTime(c), f)), t("mg.ofFinished", { n: onTime(c), total: f }), p && points(pct(onTime(c), f), pct(onTime(p), finished(p)))),
+    tile(t("mg.late"), String(c.late), p && diff(c.late, p.late)),
+    tile(t("mg.missed"), String(c.missed), p && diff(c.missed, p.missed)),
+    tile(t("mg.finished"), String(f), c.pending ? t("mg.stillOpen", { n: c.pending }) : null, p && diff(f, finished(p))));
 }
 
-async function exportCsv() {
-  const r = await api("GET", `/admin/api/export.csv?from=${from.input.value}&to=${to.input.value}`);
-  $("notice").replaceChildren();
-  if (!r.ok) { $("notice").replaceChildren(notification("error", errText(r.data))); return; }
-  const a = el("a", { href: URL.createObjectURL(r.data), download: `checkins-${from.input.value}_${to.input.value}.csv` });
-  a.click();
-  URL.revokeObjectURL(a.href);
+/** Days, weeks (Monday) or months, whichever keeps the chart readable. Empty ones stay, so gaps in time are visible. */
+function trend(byDate, a, b, onePerson = false) {
+  const days = (utc(b) - utc(a)) / 864e5 + 1, unit = days <= 31 && !onePerson ? "Day" : days <= 183 ? "Week" : "Month";
+  const key = (d) => (unit === "Day" ? d : unit === "Month" ? d.slice(0, 7) : plus(d, -((utc(d).getUTCDay() + 6) % 7)));
+  const buckets = new Map();
+  for (let d = a; d <= b; d = plus(d, 1)) if (!buckets.has(key(d))) buckets.set(key(d), { checkedIn: 0, late: 0, missed: 0 });
+  for (const r of byDate) { const x = buckets.get(key(r.date)); if (x) for (const k of Object.keys(x)) x[k] += r[k]; }
+  const list = [...buckets].map(([k, c]) => ({ c, values: [onTime(c), c.late, c.missed],
+    label: unit === "Month" ? fmt(`${k}-01`, { month: "short", year: "2-digit" }) : dayMonth(k),
+    title: unit === "Month" ? fmt(`${k}-01`, { month: "long", year: "numeric" }) : unit === "Week" ? t("mg.weekOf", { date: dayMonth(k) }) : dayShort(k) }));
+  if (!list.some((x) => finished(x.c))) return card(t("mg.trend"), t(`mg.by${unit}`), empty());
+  return card(t("mg.trend"), t(`mg.by${unit}`), legend(SERIES),
+    stackedColumns({ label: t("mg.chartKeys", { name: t("mg.trend") }), buckets: list, series: SERIES, extra: (i) => [[show(rate(list[i].c)), t("mg.attendance")]] }),
+    asTable({ columns: [t("mg.period"), ...SERIES.map((s) => s.name), t("mg.attendance")], rows: list.map((x) => [x.title, ...x.values.map(String), show(rate(x.c))]) }));
 }
+
+/* ---------- whole team */
+let sort = "missed", allMembers = false;
+const MEMBERS_SHOWN = 10;
+function teamView(x) {
+  $("title").textContent = document.title = t("mg.title");
+  group.input.replaceChildren(...[["", t("mg.allGroups")], ...x.groups.map((g) => [g, g])].map(([v, s]) => el("option", { value: v, selected: v === state.group }, s)));
+  const byWeekday = [1, 2, 3, 4, 5, 6, 0].map((d) => x.byDate.filter((r) => utc(r.date).getUTCDay() === d).reduce((s, r) => ({ checkedIn: s.checkedIn + r.checkedIn, missed: s.missed + r.missed }),
+    { checkedIn: 0, missed: 0, name: "" })).map((c, i) => ({ ...c, name: fmt(plus("2026-03-02", i), { weekday: "long" }) }));
+  const split = (key, rows) => {
+    const list = rows.filter((r) => finished(r)).map((r) => ({ name: r.name ?? t("mg.noGroup"), note: t("mg.nFinished", { n: finished(r) }), pct: rate(r) }));
+    return el("section", { class: "card" }, el("h2", { class: "h3", style: "margin-bottom:.75rem" }, t(key)), list.length ? meters(list, t("mg.noData")) : empty());
+  };
+  const prev = x.previous, vars = { from: dateLong(prev.from), to: dateLong(prev.to) };
+  const order = select({ id: "sort", label: t("mg.sort"), value: sort, options: ["missed", "late", "rate", "code"].map((k) => [k, t(`mg.sort.${k}`)]) });
+  const table = el("div");
+  const list = () => {
+    sort = order.input.value;
+    const by = { code: () => 0, missed: (m) => -m.missed, late: (m) => -m.late, rate: (m) => rate(m) ?? 101 }[sort];
+    const found = [...x.members].sort((p, q) => by(p) - by(q)), shown = allMembers ? found : found.slice(0, MEMBERS_SHOWN);
+    table.replaceChildren(dataTable({
+      columns: [t("col.staffCode"), t("col.name"), t("col.group"), t("mg.attendance"), ...SERIES.map((s) => s.name), t("mg.finished")],
+      phone: "people", onRow: (i) => open(shown[i].id),
+      rows: shown.map((m) => [el("span", { class: "mono" }, m.staffCode),
+        el("div", {}, el("button", { type: "button", class: "link-btn" }, m.label), m.active ? null : tag(t("members.inactive"), "red")),
+        m.grp ?? "", el("strong", { class: "num" }, show(rate(m))), ...[onTime(m), m.late, m.missed, finished(m)].map((n) => el("span", { class: "num" }, String(n)))]),
+      empty: t("members.none"),
+    }), found.length > shown.length ? button(t("mg.findAll", { n: found.length }), { kind: "ghost", size: "md", onclick: () => {
+      allMembers = true; list(); table.querySelectorAll(".link-btn")[MEMBERS_SHOWN]?.focus();
+    } }) : "");
+  };
+  order.input.addEventListener("change", list);
+  $("out").replaceChildren(
+    el("h2", { class: "h2", style: "margin:1.5rem 0 .25rem" }, state.group || t("mg.allGroups")),
+    el("p", { class: "helper", style: "margin-bottom:.5rem" }, `${t("mg.range", { from: dateLong(x.from), to: dateLong(x.to) })} · ${finished(prev) ? t("mg.vsPrev", vars) : t("mg.noPrev")}`),
+    tiles(x.totals, prev), how(x.totals.override),
+    trend(x.byDate, x.from, x.to),
+    el("div", { class: "cards", style: "margin-top:1rem" }, state.group ? null : split("mg.byGroup", x.byGroup), split("mg.byLocation", x.byLocation), split("mg.byShift", x.byShift), split("mg.byWeekday", byWeekday)),
+    el("h2", { class: "h2" }, t("mg.members")), el("div", { class: "row row--fields" }, order), el("p", { class: "helper", style: "margin:.75rem 0 .5rem" }, t("mg.membersHelp")), table);
+  list();
+}
+
+/* ---------- one member */
+const minutesText = (n) => (n === 0 ? t("mg.exact") : t(n < 0 ? "mg.early" : "mg.after", { n: Math.abs(n) }));
+const minutes = (d) => Math.round((d.checkedInAt - d.startAt) / 6e4);
+
+function memberView(x) {
+  const m = x.member, override = x.duties.filter((d) => d.source === "override").length;
+  $("title").textContent = document.title = m.label;
+  const byDate = x.duties.map((d) => ({ date: d.date, checkedIn: +(d.status === "CHECKED_IN"), late: +d.late, missed: +(d.status === "MISSED") }));
+  const came = x.duties.filter((d) => d.status === "CHECKED_IN" && d.source !== "override").reverse();
+  const arrival = card(t("mg.arrival"), t("mg.arrivalHelp"), ...(came.length ? [
+    legend([...SERIES.slice(0, 2).map((s) => ({ ...s, dot: true })), { name: t("mg.refLines", { n: x.lateAfterMinutes }), ref: true }]),
+    dots({ label: t("mg.chartKeys", { name: t("mg.arrival") }), yLabel: (v) => (v > 0 ? `+${v}` : String(v).replace("-", "−")),
+      lines: [0, x.lateAfterMinutes],
+      points: came.map((d) => ({ y: minutes(d), label: dayMonth(d.date), title: `${dayShort(d.date)} · ${d.shiftName}`, color: SERIES[+d.late].color,
+        rows: [[hhmm(d.checkedInAt), minutesText(minutes(d)), SERIES[+d.late].color]] })) }),
+  ] : [el("p", { class: "body secondary" }, t("mg.noArrival"))]));
+  const status = (d) => (d.status === "CHECKED_IN" ? tag(t("liff.checkedIn", { time: hhmm(d.checkedInAt) }), d.late ? "magenta" : "green") : d.status === "MISSED" ? tag(t("status.missed"), "red") : tag(t("status.pending"), "gray"));
+  const failed = (d) => d.attempts.filter((a) => a.result !== "ok").length;
+  const when = (d) => el("div", { class: "nowrap" }, el("div", {}, dayShort(d.date)), el("span", { class: "helper" }, `${d.shiftName} ${hhmm(d.startAt)}–${hhmm(d.endAt)}`));
+  $("out").replaceChildren(
+    el("div", { class: "who-line body", style: "margin-bottom:1rem" }, el("span", { class: "mono" }, m.staffCode), m.grp ? el("span", {}, m.grp) : null, el("span", { class: m.email ? "mono" : "secondary" }, m.email ?? t("mg.noEmail")),
+      el("span", {}, m.active ? null : tag(t("members.inactive"), "red"), tag(`LINE: ${t(m.linked ? "members.linked" : "members.notLinked")}`, m.linked ? "green" : "warm-gray"),
+        tag(`${t("col.consent")}: ${t(m.consent ? "members.consentGiven" : "members.consentNot")}`, m.consent ? "green" : "gray"))),
+    el("p", { class: "helper", style: "margin-bottom:.5rem" }, t("mg.range", { from: dateLong(x.from), to: dateLong(x.to) })),
+    tiles(x.totals), how(override),
+    el("div", { class: "cards" }, trend(byDate, x.from, x.to, true), arrival),
+    el("h2", { class: "h2" }, t("mg.next")),
+    x.next.length ? dataTable({ columns: [t("col.date"), t("col.location")], rows: x.next.map((d) => [when(d), d.location]) }) : el("p", { class: "body secondary" }, t("mg.noNext")),
+    el("h2", { class: "h2" }, t("mg.history")),
+    dataTable({ columns: [t("col.date"), t("col.location"), t("col.status"), t("mg.arrived")], empty: t("mg.noHistory"), phone: "history",
+      rows: x.duties.map((d) => [when(d), d.location, el("div", { class: "with-face" }, face(d), status(d)),
+        el("div", {}, d.source === "override" ? t("mg.byAdmin") : d.checkedInAt ? minutesText(minutes(d)) : "", failed(d) ? el("span", { class: "helper" }, t("mg.failedTries", { n: failed(d) })) : null)]) }));
+}
+
+/* Serious problems today (messages not running, no duties loaded) must be seen on the first page too. */
+api("GET", "/admin/api/today").then((r) => {
+  const high = r.ok ? r.data.alerts.filter((a) => a.level === "high") : [];
+  if (high.length) $("alerts").replaceChildren(...high.map((a) => notification("error", t(`alert.${a.code}`, a.params ?? {}))),
+    el("p", { style: "margin:.25rem 0 1rem" }, el("a", { class: "cds--link", href: "/management" }, t("mg.toManagement"))));
+});
 
 load();
-setInterval(load, 30000);
 </script>
 </body>
 </html>

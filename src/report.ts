@@ -2,6 +2,7 @@ import type { Clock } from "./clock";
 import { moodOf } from "./mood";
 import { config } from "./config";
 import { haversineM } from "./geo";
+import { shiftLabel } from "./settings";
 import { addDays, bangkokDateOf, bangkokInstant, MIN } from "./time";
 
 interface DutyRow {
@@ -105,7 +106,7 @@ export async function buildToday(db: D1Database, clock: Clock, date?: string) {
     const mine = attempts.results.filter((a) => a.duty_id === d.id);
     const last = mine[mine.length - 1];
     return {
-      id: d.id, staffCode: d.staff_code, label: d.label, linked: d.linked === 1, shift: d.shift, location: d.location,
+      id: d.id, staffCode: d.staff_code, label: d.label, linked: d.linked === 1, shift: d.shift, shiftName: shiftLabel(d.shift), location: d.location,
       startAt: d.start_at, endAt: d.end_at, status: d.status, late: d.late === 1, checkedInAt: d.checked_in_at,
       source: d.source, overrideNote: d.override_note, mood: moodOf(d),
       attempts: mine.length, rejected: mine.filter((a) => a.result !== "ok").length,

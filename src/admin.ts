@@ -12,6 +12,7 @@ import { publishImport, stageImport } from "./importer";
 import type { LineClient } from "./line";
 import { allowedDomains, emailAllowed, googleConfigured } from "./google";
 import { attemptsFor, buildToday, exportCsv } from "./report";
+import { buildStats, memberProfile } from "./stats";
 import { emailClientFor } from "./email";
 import { buildTestEmail } from "./messages";
 import { saveSchedule, scheduleInfo } from "./settings";
@@ -38,6 +39,8 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const CODE_RE = /^[A-Za-z0-9._-]{1,32}$/;
 /** Longest range the duty sheet loads at once. */
 const SHEET_MAX_DAYS = 31;
+/** Longest range on the dashboard. */
+const STATS_MAX_DAYS = 366;
 
 export async function handleAdmin(
   req: Request, env: Env, clock: Clock, path: string, url: URL, ipHash: string | null, line?: LineClient, waitUntil?: WaitUntil,
@@ -250,11 +253,21 @@ export async function handleAdmin(
       });
     }
 
-    /* ------------------------------------------------------- day dashboard */
+    /* ------------------------------------------------------- day-to-day duties */
     case "GET /admin/api/today": {
       const date = url.searchParams.get("date") ?? undefined;
       if (date && !DATE_RE.test(date)) return json({ error: "invalid_date" }, 400);
       return json(await buildToday(db, clock, date));
+    }
+    /* ---------------------------------------------------- dashboard */
+    case "GET /admin/api/stats":
+    case "GET /admin/api/members/:id/records": {
+      const from = url.searchParams.get("from") ?? "", to = url.searchParams.get("to") ?? "";
+      if (!DATE_RE.test(from) || !DATE_RE.test(to) || to < from || Number.isNaN(Date.parse(from)) || Number.isNaN(Date.parse(to))) return json({ error: "invalid_range" }, 400);
+      if (to > addDays(from, STATS_MAX_DAYS - 1)) return json({ error: "range_too_long", max: STATS_MAX_DAYS }, 400);
+      if (path === "/admin/api/stats") return json(await buildStats(db, clock, from, to, url.searchParams.get("group") || null));
+      const profile = await memberProfile(db, clock, id, from, to);
+      return profile ? json(profile) : json({ error: "member_not_found" }, 404);
     }
     case "GET /admin/api/checkins": {
       const date = url.searchParams.get("date") ?? bangkokDateOf(now);
