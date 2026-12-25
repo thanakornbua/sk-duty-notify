@@ -12,6 +12,7 @@ import { publishImport, stageImport } from "./importer";
 import type { LineClient } from "./line";
 import { allowedDomains, emailAllowed, googleConfigured } from "./google";
 import { attemptsFor, buildToday, exportCsv } from "./report";
+import { eraseMember } from "./erase";
 import { buildStats, memberProfile } from "./stats";
 import { emailClientFor } from "./email";
 import { buildTestEmail } from "./messages";
@@ -87,7 +88,8 @@ export async function handleAdmin(
     case "GET /admin/api/members": {
       const { results } = await db.prepare(
         `SELECT id, staff_code, label, grp, email, active, line_user_id IS NOT NULL AS linked, linked_at, consent_at,
-                (SELECT COUNT(*) FROM duties d WHERE d.member_id = members.id AND d.status = 'PENDING' AND d.end_at > ?) AS upcoming
+                (SELECT COUNT(*) FROM duties d WHERE d.member_id = members.id AND d.status = 'PENDING' AND d.end_at > ?) AS upcoming,
+                (SELECT COUNT(*) FROM duties d WHERE d.member_id = members.id) AS duties
          FROM members ORDER BY staff_code`,
       ).bind(now).all();
       return json({ members: results });
@@ -167,6 +169,11 @@ export async function handleAdmin(
         audit(now, "member_activated", { memberId: id }),
       ]);
       return upd.meta.changes ? json({ ok: true }) : json({ error: "member_not_found" }, 404);
+    }
+
+    case "POST /admin/api/members/:id/erase": {
+      const res = await eraseMember(db, clock, id, (await readJson(req))?.staffCode, actor);
+      return res.ok ? json(res) : json({ error: res.error }, res.error === "member_not_found" ? 404 : 422);
     }
 
     /* ----------------------------------------------------------- locations */

@@ -45,6 +45,7 @@ export async function shell(active) {
   if (user.mustChange && location.pathname !== "/account") { location.href = "/account?first=1"; return new Promise(() => {}); }
   const link = ([href, key]) => el("li", {}, el("a", { class: "cds--header__menu-item", href, "aria-current": href === active ? "page" : null },
     el("span", { class: "cds--text-truncate--end" }, t(key))));
+  const signOut = async () => { await api("POST", "/admin/api/logout"); location.href = "/login"; };
   const header = el("header", { class: "cds--header", "aria-label": "SK Duty" },
     el("a", { class: "cds--header__name", href: "/dashboard" },
       el("img", { class: "brand-mark", src: "/brand/emblem-96.png", alt: "", width: 28, height: 28 }),
@@ -53,10 +54,18 @@ export async function shell(active) {
     el("div", { class: "cds--header__global" },
       langSwitch(),
       el("a", { class: "cds--link who body", href: "/account", title: t("nav.account"), "aria-label": `${user.displayName} · ${t("nav.account")}` }, user.displayName),
-      button(t("act.signOut"), { kind: "ghost", size: "sm", onclick: async () => { await api("POST", "/admin/api/logout"); location.href = "/login"; } })));
-  const mobile = el("nav", { class: "mobile-nav", "aria-label": "Main" },
+      el("span", { class: "header-out" }, button(t("act.signOut"), { kind: "ghost", size: "sm", onclick: signOut }))));
+  // Below 66rem the links live in a menu that opens under the header.
+  const mobile = el("nav", { class: "mobile-nav", id: "mobile-nav", "aria-label": "Main", hidden: true },
     ...NAV.map(([href, key]) => el("a", { href, "aria-current": href === active ? "page" : null }, t(key))),
-    el("a", { href: "/account", "aria-current": active === "/account" ? "page" : null }, t("nav.account")));
+    el("a", { href: "/account", "aria-current": active === "/account" ? "page" : null }, `${t("nav.account")} · ${user.displayName}`),
+    el("button", { type: "button", onclick: signOut }, t("act.signOut")));
+  const toggle = el("button", { type: "button", class: "menu-toggle", "aria-controls": "mobile-nav", "aria-expanded": "false", "aria-label": t("nav.menu"),
+    onclick: () => setMenu(mobile.hidden) }, el("span", { "aria-hidden": "true" }));
+  const setMenu = (openNow) => { mobile.hidden = !openNow; toggle.setAttribute("aria-expanded", String(openNow)); };
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !mobile.hidden) { setMenu(false); toggle.focus(); } });
+  document.addEventListener("click", (e) => { if (!mobile.hidden && !mobile.contains(e.target) && !toggle.contains(e.target)) setMenu(false); });
+  header.prepend(toggle);
   document.body.prepend(header, mobile);
   document.body.append(footer());
   return user;

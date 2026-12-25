@@ -77,16 +77,35 @@ async function editMember(m) {
       el("div", { class: "row" },
         m.linked ? button(t("members.unlink"), { kind: "danger--ghost", size: "sm", onclick: () => close("unlink") }) : null,
         m.active ? button(t("members.deactivate"), { kind: "danger--ghost", size: "sm", onclick: () => close("deactivate") })
-          : button(t("members.activate"), { kind: "ghost", size: "sm", onclick: () => close("activate") }))),
+          : button(t("members.activate"), { kind: "ghost", size: "sm", onclick: () => close("activate") }),
+        button(t("members.erase"), { kind: "danger--ghost", size: "sm", onclick: () => close("erase") }))),
     validate: async () => {
       if (!n.input.value.trim()) return t("members.needName");
       const r = await api("POST", "/admin/api/members", { mode: "update", members: [{ staffCode: m.staff_code, label: n.input.value.trim(), email: e.input.value.trim(), group: g.input.value.trim() }] });
       return r.ok ? null : errText(r.data);
     },
   });
+  if (action === "erase") return eraseMember(m);
   if (typeof action === "string") return memberAction(m, action);
   if (!action) return;
   $("adminMsg").replaceChildren(notification("success", t("members.edited"), `${m.staff_code} · ${n.input.value.trim()}`));
+  loadMembers();
+}
+
+/** Delete a person and all their records for good. The staff code has to be typed, because nothing brings it back. */
+async function eraseMember(m) {
+  const vars = { name: m.label, code: m.staff_code, n: m.duties };
+  const code = textInput({ id: "x-code", label: t("members.eraseType", vars), autocomplete: "off", autocapitalize: "characters", spellcheck: "false" });
+  const lines = [t("members.eraseBody", vars), t("members.eraseStats"), m.active ? t("members.eraseInstead") : null, m.email && byEmail.has(m.email) ? t("members.eraseAdmin") : null];
+  const done = await modal({ label: m.staff_code, title: t("members.eraseTitle", vars), primary: t("members.eraseGo"), danger: true,
+    body: el("div", { class: "stack" }, lines.filter(Boolean).map((x) => el("p", { class: "body" }, x)), code),
+    validate: async () => {
+      if (code.input.value.trim().toUpperCase() !== m.staff_code.toUpperCase()) return t("err.code_mismatch");
+      const r = await api("POST", `/admin/api/members/${m.id}/erase`, { staffCode: m.staff_code });
+      return r.ok ? null : errText(r.data);
+    } });
+  if (!done) return;
+  $("adminMsg").replaceChildren(notification("success", t("members.eraseDone", vars)));
   loadMembers();
 }
 
